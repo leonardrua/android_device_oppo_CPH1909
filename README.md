@@ -952,10 +952,15 @@ references it — so dropping it loses nothing. `android.hardware.light@2.0::ILi
 is declared in `manifest.xml`.
 
 The camera flash LED is driven through the kernel `flashlights-oppo` driver
-(`/dev/flashlight`), not the lights HAL. `patches/0005-camera2-bottom-bar-zero-measure.patch`
-fixes a Camera2 crash: `BottomBar.onMeasure()` returns early for a 0-sized
-MeasureSpec without calling `setMeasuredDimension()`, which throws
-`IllegalStateException` during launch when the window is still 0x0.
+(`/dev/flashlight`), not the lights HAL. Two source patches keep the camera
+stack alive: `patches/0005-camera2-bottom-bar-zero-measure.patch` fixes a
+Camera2 crash (`BottomBar.onMeasure()` returned early for a 0-sized MeasureSpec
+without calling `setMeasuredDimension()`), and
+`patches/0006-cameraserver-check-stoppreview-status.patch` checks the HIDL
+return in `CameraHardwareInterface::stopPreview()`, where libhidlbase otherwise
+aborts cameraserver when the camera provider dies. `sepolicy/vendor/mtk_hal_camera.te`
+grants the camera HAL's observed (permissive) binder call to the power HAL and
+its `debug.camera.*` property writes.
 
 ### Input key layouts
 

@@ -1,0 +1,16 @@
+#
+# Copyright (C) 2026 The LineageOS Project
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+# Denials observed while the camera HAL was streaming (permissive=1 today,
+# so they do not fail yet, but they would once these domains are enforcing):
+#   avc: denied { call } for comm="HwBinder:583_3"
+#       scontext=u:r:mtk_hal_camera:s0 tcontext=u:r:hal_power_default:s0
+#       tclass=binder permissive=1
+#   avc: denied { set } for property=debug.camera.vendor.previewsize
+#       scontext=u:r:mtk_hal_camera:s0 tcontext=u:object_r:debug_prop:s0
+#       tclass=property_service permissive=1
+binder_call(mtk_hal_camera, hal_power_default)
+set_prop(mtk_hal_camera, debug_prop)

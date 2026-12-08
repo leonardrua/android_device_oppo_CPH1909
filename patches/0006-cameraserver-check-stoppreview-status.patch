@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Wed, 9 Dec 2026 00:00:00 +0800
+Subject: [PATCH] cameraserver: check the stopPreview HIDL return
+
+CameraHardwareInterface::stopPreview() discards the Return<Status> from the
+HAL. libhidlbase's return_status destructor aborts on an unchecked
+EX_TRANSACTION_FAILED status in userdebug builds, so when camerahalserver dies
+while a session is open cameraserver dies too:
+
+  Abort message: 'Failed HIDL return status not checked:
+  Status(EX_TRANSACTION_FAILED): 'DEAD_OBJECT: ''
+      #04 CameraHardwareInterface::stopPreview()
+      #05 CameraClient::disconnect()
+
+Log the error instead and let disconnect continue.
+---
+ .../libcameraservice/device1/CameraHardwareInterface.cpp | 9 +++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/services/camera/libcameraservice/device1/CameraHardwareInterface.cpp b/services/camera/libcameraservice/device1/CameraHardwareInterface.cpp
+index 4984854..50e6ac7 100644
+--- a/services/camera/libcameraservice/device1/CameraHardwareInterface.cpp
++++ b/services/camera/libcameraservice/device1/CameraHardwareInterface.cpp
+@@ -533,7 +533,14 @@ void CameraHardwareInterface::stopPreview()
+ {
+     ALOGV("%s(%s)", __FUNCTION__, mName.string());
+     if (CC_LIKELY(mHidlDevice != nullptr)) {
+-        mHidlDevice->stopPreview();
++        Return<Status> ret = mHidlDevice->stopPreview();
++        if (!ret.isOk()) {
++            // The camera provider may have died. Do not let an unchecked HIDL
++            // return abort cameraserver (libhidlbase does that in userdebug
++            // builds); report it and let the disconnect path continue.
++            ALOGE("%s(%s): Unable to stop preview: %s", __FUNCTION__,
++                    mName.string(), ret.description().c_str());
++        }
+     }
+ }
+ 
+-- 
+2.25.1

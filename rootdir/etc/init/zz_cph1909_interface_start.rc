@@ -48,7 +48,9 @@ service camerahalserver /vendor/bin/hw/camerahalserver
     group audio camera input drmrpc sdcard_rw system media graphics
     ioprio rt 4
     capabilities SYS_NICE
-    writepid /dev/cpuset/camera-daemon/tasks /dev/stune/top-app/tasks
+    # /dev/cpuset/camera-daemon does not exist on Android 10 (init logged
+    # "couldn't write ... to /dev/cpuset/camera-daemon/tasks"); stune does.
+    writepid /dev/stune/top-app/tasks
 
 # The stock 8.1 Wi-Fi HAL rc runs the service as "user wifi" with only the
 # wifi and gps groups. This kernel is built with CONFIG_ANDROID_PARANOID_NETWORK,
