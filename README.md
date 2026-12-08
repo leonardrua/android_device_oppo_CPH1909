@@ -759,9 +759,11 @@ software-only implementation." and gatekeeper failed to open at all.
 | `keystore.mt6765.so`    | `libMcTeeKeymaster.so` |
 | `gatekeeper.mt6765.so`  | `libMcGatekeeper.so`   |
 | `gatekeeper.default.so` | `libSoftGatekeeper.so` |
+| `kmsetkey.default.so`   | `kmsetkey.trustonic.so` |
 
-`kmsetkey` needs no alias: `ro.hardware.kmsetkey=trustonic` in `vendor.prop` makes
-the loader open the shipped `kmsetkey.trustonic.so` directly.
+`ro.hardware.kmsetkey=trustonic` in `vendor.prop` already makes the loader open
+the shipped `kmsetkey.trustonic.so` directly; the `kmsetkey.default.so` alias is
+the same safety net other Trustonic MTK device trees install.
 
 Keeping the TEE keymaster has one consequence: the stock `libMcTeeKeymaster.so`
 implements generate/import/begin/update/finish but has **no `delete_key` or

@@ -41,9 +41,10 @@ ifeq ($(TARGET_DEVICE),CPH1909)
 # fails. It is a safety net for a missing variant alias/blob, not a fallback
 # for a TEE module that fails at runtime.
 #
-# kmsetkey needs no alias here: ro.hardware.kmsetkey=trustonic (vendor.prop)
-# takes the class-specific branch above and opens the shipped
-# kmsetkey.trustonic.so directly.
+# kmsetkey: ro.hardware.kmsetkey=trustonic (vendor.prop) takes the
+# class-specific branch above and opens the shipped kmsetkey.trustonic.so
+# directly. The kmsetkey.default.so alias is a safety net matching other
+# Trustonic MTK device trees, so a missing/renamed property still resolves.
 
 KEYSTORE_SYMLINK += $(TARGET_OUT_VENDOR)/lib/hw/keystore.mt6765.so
 KEYSTORE_SYMLINK += $(TARGET_OUT_VENDOR)/lib64/hw/keystore.mt6765.so
@@ -71,6 +72,15 @@ $(GATEKEEPER_DEFAULT_SYMLINK):
 	$(hide) ln -sf libSoftGatekeeper.so $@
 
 ALL_DEFAULT_INSTALLED_MODULES += $(GATEKEEPER_DEFAULT_SYMLINK)
+
+KMSETKEY_SYMLINK += $(TARGET_OUT_VENDOR)/lib/hw/kmsetkey.default.so
+KMSETKEY_SYMLINK += $(TARGET_OUT_VENDOR)/lib64/hw/kmsetkey.default.so
+
+$(KMSETKEY_SYMLINK):
+	@mkdir -p $(dir $@)
+	$(hide) ln -sf kmsetkey.trustonic.so $@
+
+ALL_DEFAULT_INSTALLED_MODULES += $(KMSETKEY_SYMLINK)
 
 # Fingerprint module aliases.
 #
