@@ -951,6 +951,12 @@ binary `hal_light_default_exec`. The stock chain (service → dlopen impl →
 references it — so dropping it loses nothing. `android.hardware.light@2.0::ILight`
 is declared in `manifest.xml`.
 
+The camera flash LED is driven through the kernel `flashlights-oppo` driver
+(`/dev/flashlight`), not the lights HAL. `patches/0005-camera2-bottom-bar-zero-measure.patch`
+fixes a Camera2 crash: `BottomBar.onMeasure()` returns early for a 0-sized
+MeasureSpec without calling `setMeasuredDimension()`, which throws
+`IllegalStateException` during launch when the window is still 0x0.
+
 ### Input key layouts
 
 AOSP 10 ships neither the MediaTek accessory-detect headset-button map
