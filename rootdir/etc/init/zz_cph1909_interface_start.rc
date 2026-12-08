@@ -49,3 +49,20 @@ service camerahalserver /vendor/bin/hw/camerahalserver
     ioprio rt 4
     capabilities SYS_NICE
     writepid /dev/cpuset/camera-daemon/tasks /dev/stune/top-app/tasks
+
+# The stock 8.1 Wi-Fi HAL rc runs the service as "user wifi" with only the
+# wifi and gps groups. This kernel is built with CONFIG_ANDROID_PARANOID_NETWORK,
+# so inet_create() returns -EACCES unless the process is in the inet group or
+# holds CAP_NET_RAW:
+#     net/ipv4/af_inet.c: if (!current_has_network()) return -EACCES;
+#     current_has_network() = in_egroup_p(AID_INET) || capable(CAP_NET_RAW)
+# Without it the HAL cannot even create the socket it uses to bring wlan0 up
+# ("Failed to open socket to set up/down state (Permission denied)"), so Wi-Fi
+# never turns on. SIOCSIFFLAGS additionally needs CAP_NET_ADMIN. These are the
+# groups and capabilities AOSP's own wifi@1.0-service rc declares.
+service wifi_hal_legacy /vendor/bin/hw/android.hardware.wifi@1.0-service
+    override
+    class hal
+    user wifi
+    group wifi gps inet net_raw net_admin
+    capabilities NET_RAW NET_ADMIN

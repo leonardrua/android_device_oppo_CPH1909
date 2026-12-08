@@ -896,7 +896,12 @@ so the explicit value and the modem agree.
 **Connectivity.** `config_wifi_dual_band_support` and
 `config_wifi_background_scan_support` are set for the MT6765 802.11ac radio, and
 the tethering regexes (`ap\d`, `rndis\d`, `bt-pan`/`bt-dun`) match the stock vendor
-configuration (`wifi.tethering.interface=ap0`).
+configuration (`wifi.tethering.interface=ap0`). The stock 8.1 Wi-Fi HAL service
+runs as `user wifi` with only the `wifi gps` groups; because this kernel enables
+`CONFIG_ANDROID_PARANOID_NETWORK`, `inet_create()` rejects its socket with
+`EACCES` unless the process is in the `inet` group or holds `CAP_NET_RAW`.
+`zz_cph1909_interface_start.rc` overrides the service with AOSP's groups
+(`inet net_raw net_admin`) and `NET_RAW NET_ADMIN` capabilities.
 
 **Bluetooth.** HFP in-band ringing plus the stock Bluetooth power model
 (`1/2/3` mA idle/rx/tx, `3300` mV) used by BatteryStats.
