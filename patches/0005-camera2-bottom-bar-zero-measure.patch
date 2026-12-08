@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Tue, 8 Dec 2026 00:00:00 +0800
+Subject: [PATCH] Camera2: avoid crash when BottomBar is measured at 0x0
+
+BottomBar.onMeasure() returns early when the incoming MeasureSpec has size 0
+without calling setMeasuredDimension(). A transient 0x0 window measure during
+activity launch makes View.measure() throw
+
+  java.lang.IllegalStateException: View with id ...: BottomBar#onMeasure()
+  did not set the measured dimension by calling setMeasuredDimension()
+
+and kills com.android.camera2. Fall back to the default measurement instead.
+---
+ src/com/android/camera/ui/BottomBar.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/com/android/camera/ui/BottomBar.java b/src/com/android/camera/ui/BottomBar.java
+index 7369778..75f2a58 100644
+--- a/src/com/android/camera/ui/BottomBar.java
++++ b/src/com/android/camera/ui/BottomBar.java
+@@ -345,6 +345,11 @@ public class BottomBar extends FrameLayout {
+         final int measureWidth = MeasureSpec.getSize(widthMeasureSpec);
+         final int measureHeight = MeasureSpec.getSize(heightMeasureSpec);
+         if (measureWidth == 0 || measureHeight == 0) {
++            // MeasureSpec of size 0 happens transiently while the activity
++            // window is still 0x0 (e.g. during launch). Returning without
++            // calling setMeasuredDimension() makes View.measure() throw
++            // IllegalStateException and crash the camera app.
++            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+             return;
+         }
+ 
+-- 
+2.25.1
