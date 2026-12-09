@@ -314,6 +314,7 @@ PRODUCT_PACKAGES += \
     audio.r_submix.default \
     audio_policy.stub \
     android.hardware.soundtrigger@2.0 \
+    android.hardware.soundtrigger@2.0-impl \
     libaudiopreprocessing \
     libtinycompress \
     libtinyxml

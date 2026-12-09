@@ -1023,6 +1023,22 @@ VP9 and MPEG4. Both XML overrides are listed in `device.mk` before the vendor
 makefile is inherited, because `PRODUCT_COPY_FILES` keeps the first source for
 a destination.
 
+### SoundTrigger HAL
+
+`android.hardware.soundtrigger@2.0` in `device.mk` only installs the HIDL
+interface libraries; LineageOS 17.1 has no `@2.0-impl` module and no
+standalone `@2.0-service` binary (only `@2.1-impl`/`@2.2-impl`). The stock
+MTK audio service registers soundtrigger in-process by LegacySupport-
+dlopening `/vendor/lib/hw/android.hardware.soundtrigger@2.0-impl.so`, so
+without that exact file the passthrough implementation could never load
+and `ISoundTriggerHw` never registered (the `sound_trigger.primary.mt6765`
+module blob itself is fine). `compat/soundtrigger_impl` builds the impl
+from AOSP's `@2.0-core` library (32-bit, for the MTK audio service), and
+`manifest.xml` declares `@2.0::ISoundTriggerHw/default` with hwbinder
+transport like `android.hardware.audio` (a passthrough declaration would
+send hwservicemanager down the lazy `ctl.interface_start` path, which no
+init service serves).
+
 ### Offline charging (KPOC)
 
 Plugging in the charger with the phone off never started `kpoc_charger`: the
