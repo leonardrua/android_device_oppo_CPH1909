@@ -1130,14 +1130,16 @@ read, **regrouped by subsystem** (Audio, Dirac, Camera, Display, DRM, Media, FM,
 GPS, Radio, IMS, Modem/CCCI, Wi-Fi, Bluetooth, WFD, Platform, Storage, USB, Dalvik,
 Power, Misc) with the comments trimmed to the load-bearing notes. Notable entries:
 
-* **Audio**: the Dirac suite (`persist.dirac.*`), `ro.mtk_audio_tuning_tool_ver=V2.2`,
-  `ro.audio.usb.period_us=16000`, and **`ro.audio.ignore_effects=true`**. The last
-  makes `EffectsFactory init()` skip `EffectLoadXmlEffectConfig` entirely. The
-  stock 8.1 MTK effects path can crash in `libeffects.so` and watchdog-reboot
-  `system_server`; this tree ships no `audio_effects.xml`/`.conf` or soundfx libs
-  (AOSP builds `libeffects`), so the switch only disables optional effects and
-  removes the crash path. Being `ro.*` it cannot be overridden by a stale
-  `/data/property` value. The Aurisys tuning set (`vendor/etc/aurisys_config.xml`,
+* **Audio**: the Dirac suite (`persist.dirac.*`), `ro.mtk_audio_tuning_tool_ver=V2.2`
+  and `ro.audio.usb.period_us=16000`. `ro.audio.ignore_effects` is deliberately
+  **not** set: `configs/audio/audio_effects.xml` is the stock ColorOS
+  `audio_effects.conf` converted to the Android 10 XML format and installed as
+  `/vendor/etc/audio_effects.xml`, so `EffectsFactory init()` loads it (the
+  standard effects resolve to AOSP 17.1's `/system/lib{,64}/soundfx` libraries;
+  the Dirac entries are inert because the stock Dirac userspace is 32-bit-only
+  and its services are not shipped). If effects ever reintroduce the old
+  `libeffects` crash and watchdog reboot, set `ro.audio.ignore_effects=true`
+  again. The Aurisys tuning set (`vendor/etc/aurisys_config.xml`,
   `vendor/etc/aurisys_param/*`) is loaded by the MTK audio HAL from its fixed path,
   so no `vendor.audiohal.aurisys.*` property is needed.
 * **Display / graphics**: `ro.surface_flinger.has_wide_color_display=false`,

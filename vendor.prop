@@ -10,10 +10,6 @@ ro.audio.usb.period_us=16000
 ro.mtk_audio_alac_support=1
 ro.mtk_audio_ape_support=1
 ro.mtk_dual_mic_support=0
-# Skip effects config loading: the stock 8.1 effects path can crash in
-# libeffects.so and watchdog-reboot system_server. Read by EffectsFactory
-# init(); ro.* so a stale /data/property value cannot override it.
-ro.audio.ignore_effects=true
 
 # Dirac (values the stock Dirac daemon / effect framework read at boot)
 ro.dirac.config=192
