@@ -1007,6 +1007,16 @@ present, for AAC-LC/HE-AAC. xHE-AAC (`mp4a.40.42`) is no longer claimed by the
 config; restoring it requires fixing the `libstagefright_soft_xaacdec` build/install
 first.
 
+The rest of the file is AOSP 17.1's canonical Google software audio list (mp3,
+AMR-NB/WB, G.711 A-law/µ-law, Vorbis, Opus, raw and FLAC decoders; AAC,
+AMR-NB/WB and FLAC encoders). A CPH1909 CI build log confirms every referenced
+library is installed into `/vendor/lib` (`aacdec`, `aacenc`, `amrdec`,
+`amrnbenc`, `amrwbenc`, `flacdec`, `flacenc`, `g711dec`, `gsmdec`, `mp3dec`,
+`opusdec`, `rawdec`, `vorbisdec`), so these are no longer unadvertised.
+`OMX.google.gsm.decoder` is left out because AOSP's default omits it and the
+MediaTek GSM decoder is already advertised by
+`media_codecs_mediatek_audio.xml`.
+
 `configs/media/media_codecs_google_video_le.xml` stays empty: MediaTek's
 hardware OMX video codecs in `media_codecs_mediatek_video.xml` cover AVC, HEVC,
 VP9 and MPEG4. Both XML overrides are listed in `device.mk` before the vendor
