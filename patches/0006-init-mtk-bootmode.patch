@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Thu, 10 Dec 2026 00:00:00 +0800
+Subject: [PATCH] init: derive ro.bootmode from MediaTek sysfs boot mode
+
+MediaTek LK reports the boot mode numerically to the kernel (DT
+/chosen "atag,boot"), which mtk_boot_common exposes at
+/sys/class/BOOT/BOOT/boot/boot_mode. LK appends tokens such as
+androidboot.serialno= and oppo_boot_mode=<n> to the kernel command
+line, but never androidboot.mode= -- verified both in the stock LK
+image (no such string) and in the command line of a booted LOS
+kernel. The kernel likewise does not append the token (older MTK
+kernels did it in battery_meter.c; the 4.9 arm64 tree does not).
+
+AOSP init only derives ro.bootmode from the command line
+(androidboot.mode= -> ro.boot.mode -> ro.bootmode), so on MTK
+devices it stays "unknown" and init never queues the "charger"
+trigger: plugged in while powered off, the phone does not enter
+offline charging at all and the stock kpoc_charger service (class
+charger) never starts.
+
+When the command line provides no mode, derive ro.bootmode from
+the sysfs value using enum boot_mode_t (mt-plat/mtk_boot_common.h):
+1=meta, 2=recovery, 4=factory, 8/9=charger (KPOC offline charging).
+Normal boot (0) keeps the previous "unknown" value.
+---
+ init/init.cpp | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/init/init.cpp b/init/init.cpp
+--- a/init/init.cpp
++++ b/init/init.cpp
+@@ -401,4 +401,33 @@
+             });
+ }
+ 
++// MediaTek LK reports the boot mode numerically to the kernel (DT
++// /chosen "atag,boot"), which mtk_boot_common exposes at
++// /sys/class/BOOT/BOOT/boot/boot_mode. It does not append an
++// androidboot.mode= token to the kernel command line, so on MTK
++// devices ro.boot.mode is never set and ro.bootmode stays "unknown".
++// Derive it from the sysfs value instead -- in particular this is
++// what makes init queue the "charger" trigger for KPOC offline
++// charging (boot modes 8/9) instead of doing a full boot.
++static std::optional<std::string> GetMtkBootMode() {
++    std::string contents;
++    if (!ReadFileToString("/sys/class/BOOT/BOOT/boot/boot_mode", &contents)) {
++        return std::nullopt;
++    }
++    // enum boot_mode_t in mt-plat/mtk_boot_common.h
++    switch (atoi(contents.c_str())) {
++        case 1:
++            return "meta";
++        case 2:
++            return "recovery";
++        case 4:
++            return "factory";
++        case 8:
++        case 9:
++            return "charger";
++        default:
++            return std::nullopt;
++    }
++}
++
+ static void export_kernel_boot_props() {
+@@ -417,6 +446,9 @@ static void export_kernel_boot_props() {
+     };
+     for (const auto& prop : prop_map) {
+         std::string value = GetProperty(prop.src_prop, prop.default_value);
++        if (std::string(prop.dst_prop) == "ro.bootmode" && value == "unknown") {
++            if (auto mtk_bootmode = GetMtkBootMode()) value = *mtk_bootmode;
++        }
+         if (value != UNSET)
+             property_set(prop.dst_prop, value);
+     }
+ }

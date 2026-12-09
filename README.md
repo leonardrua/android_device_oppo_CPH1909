@@ -1023,6 +1023,23 @@ VP9 and MPEG4. Both XML overrides are listed in `device.mk` before the vendor
 makefile is inherited, because `PRODUCT_COPY_FILES` keeps the first source for
 a destination.
 
+### Offline charging (KPOC)
+
+Plugging in the charger with the phone off never started `kpoc_charger`: the
+screen stayed on the LK charging-bolt logo with no percentage. MediaTek LK
+reports the boot mode only numerically (DT `/chosen` `atag,boot`, exposed by
+the kernel at `/sys/class/BOOT/BOOT/boot/boot_mode`); it appends
+`oppo_boot_mode=<n>` to the kernel command line but never
+`androidboot.mode=charger`, and the 4.9 kernel does not append it either
+(older MTK kernels did so in `battery_meter.c`). AOSP init derives
+`ro.bootmode` solely from the command line, so it stayed `unknown` and the
+`charger` trigger was never queued.
+`patches/0006-init-mtk-bootmode.patch` (system/core) derives `ro.bootmode`
+from the sysfs value when the command line provides none (8/9 -> `charger`,
+plus meta/recovery/factory), after which init queues `charger` and
+`kpoc_charger.rc` starts the stock charger, which draws the percentage
+animation to fb0 itself.
+
 ### Codec2 ION SIGBUS (SystemUI / system_server)
 
 A boot log from the reverted-GPU build still showed a crash loop: 44 tombstones
