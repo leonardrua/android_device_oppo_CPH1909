@@ -273,13 +273,6 @@
         </interface>
         <fqname>@1.0::ISensors/default</fqname>
     </hal>
-    <!-- ISoundTriggerHw is registered in-process by the MTK audio service
-         (audio-hal-2-0), which LegacySupport-loads the source-built
-         android.hardware.soundtrigger@2.0-impl.so (compat/soundtrigger_impl)
-         that wraps sound_trigger.primary.mt6765.so. hwbinder transport like
-         android.hardware.audio above: a passthrough declaration would make
-         hwservicemanager try lazy init starts (ctl.interface_start) for an
-         interface no init service defines. -->
     <hal format="hidl">
         <name>android.hardware.soundtrigger</name>
         <transport>hwbinder</transport>
