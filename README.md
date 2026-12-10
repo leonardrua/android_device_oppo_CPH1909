@@ -1040,6 +1040,24 @@ module blob itself is fine). `device.mk` therefore also lists
 hwservicemanager down the lazy `ctl.interface_start` path, which no init
 service serves).
 
+### Wi-Fi supplicant startup order
+
+Android 10's `WifiNative` starts the supplicant before creating the wlan0
+interface and expects a Pie-or-newer supplicant HIDL HAL (`@1.2`), which
+creates interfaces on demand through `addInterface()`. The vendor 8.1
+supplicant only implements `@1.0`: it registers its interfaces at startup
+(its rc passes `-iwlan0`) and the framework then finds them through
+`listInterfaces()`/`getInterface()`. With the Q ordering the supplicant
+therefore started before wificond had created `wlan0`, died with
+`Could not read interface wlan0 flags: No such device`, and every Wi-Fi
+enable ended in `Failed to start supplicant` / "Wi-Fi is disabled".
+
+`patches/0007-wifi-init-iface-before-supplicant.patch` (frameworks/opt/net/wifi,
+the GSI "Restore O/O-MR1 behaviour of initing ifaces before supplicant"
+change) restores the pre-Pie order when the supplicant HAL is not `@1.2`:
+wificond creates the interface first, then the supplicant is started, then
+the interface is set up in it.
+
 ### Offline charging (KPOC)
 
 Plugging in the charger with the phone off never started `kpoc_charger`: the
