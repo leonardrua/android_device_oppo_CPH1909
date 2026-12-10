@@ -1058,6 +1058,21 @@ change) restores the pre-Pie order when the supplicant HAL is not `@1.2`:
 wificond creates the interface first, then the supplicant is started, then
 the interface is set up in it.
 
+### LiveDisplay HAL
+
+`vendor.lineage.livedisplay@2.0-service-mediatek` (from
+`hardware/mediatek`) is installed to `/vendor/bin/hw`. Its sepolicy
+(`hal_lineage_livedisplay_mediatek`) and binary label come from
+`device/lineage/sepolicy/mediatek`, which `device/mediatek/sepolicy/sepolicy.mk`
+already `-include`s, so the CI fetches that repo next to the MediaTek
+sepolicy. The service only registers when
+`/sys/devices/platform/mtk_disp_mgr.0/rgb` exists; this kernel's
+`mtk_disp_mgr` driver has no `rgb` attribute (the stock 8.1 kernel image
+does not contain one either), so color calibration currently stays
+unregistered and the service idles. Once the kernel exposes the node, the
+HAL also needs its `IDisplayColorCalibration/default` entry in
+`manifest.xml`.
+
 ### Offline charging (KPOC)
 
 Plugging in the charger with the phone off never started `kpoc_charger`: the

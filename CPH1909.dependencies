@@ -4,6 +4,10 @@
     "target_path": "device/mediatek/sepolicy"
   },
   {
+    "repository": "android_device_lineage_sepolicy",
+    "target_path": "device/lineage/sepolicy"
+  },
+  {
     "repository": "android_hardware_mediatek",
     "target_path": "hardware/mediatek"
   }
