@@ -315,7 +315,6 @@ PRODUCT_PACKAGES += \
     audio_policy.stub \
     android.hardware.soundtrigger@2.0 \
     android.hardware.soundtrigger@2.0-impl \
-    vendor.lineage.livedisplay@2.0-service-mediatek \
     libaudiopreprocessing \
     libtinycompress \
     libtinyxml
