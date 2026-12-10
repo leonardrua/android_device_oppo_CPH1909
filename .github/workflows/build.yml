@@ -500,6 +500,9 @@ jobs:
           # BoardConfig.mk includes device/mediatek/sepolicy/sepolicy.mk unconditionally.
           fetch_tree "$(repo_url "LineageOS/android_device_mediatek_sepolicy")" \
             "lineage-17.1" "device/mediatek/sepolicy"
+          # hardware/mediatek is not in the default manifest.
+          fetch_tree "$(repo_url "LineageOS/android_hardware_mediatek")" \
+            "lineage-17.1" "hardware/mediatek"
 
           ls -A "device/oppo/$DEVICE" | sed -n '1,60p'
           ls -A "vendor/oppo/$DEVICE" | sed -n '1,40p'
