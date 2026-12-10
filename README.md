@@ -1023,6 +1023,16 @@ VP9 and MPEG4. Both XML overrides are listed in `device.mk` before the vendor
 makefile is inherited, because `PRODUCT_COPY_FILES` keeps the first source for
 a destination.
 
+### IMS (VoLTE)
+
+The framework must bind the IMS service dynamically: with the AOSP
+defaults (`config_dynamic_bind_ims=false`, empty `config_ims_package`)
+it uses static binding, looks up an `ims` servicemanager service that
+nothing registers, and never creates an MmTel feature (`MmTelFeature
+binder is dead`, VoLTE down). The framework overlay sets
+`config_ims_package=com.mediatek.ims` and `config_dynamic_bind_ims=true`
+so `ImsResolver` binds the donor `MtkDynamicImsService` instead.
+
 ### SoundTrigger HAL
 
 `android.hardware.soundtrigger@2.0` in `device.mk` only installs the HIDL
