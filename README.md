@@ -708,11 +708,15 @@ groups/capabilities: this kernel enables `CONFIG_ANDROID_PARANOID_NETWORK`, so
 
 ### Bluetooth
 
-The stock Bluetooth stack runs with the AOSP `bdroid_buildcfg.h` tuning; the
-MTK-specific `bt_stack.conf`/firmware config in the stock dump is read only by
-MediaTek's patched `bluetooth.default.so`, which is not shipped
-(`persist.bluetooth.a2dp_offload.disabled=true` is set for the prefix-less
-name the AOSP stack reads).
+The stock Bluetooth stack runs with the AOSP stack tuning from
+`bluetooth/bdroid_buildcfg.h` (wired in via
+`BOARD_BLUETOOTH_BDROID_BUILDCFG_INCLUDE_DIR`): default local name
+"OPPO A5s", vendor BLE extensions enabled for the MTK `libbt-vendor`,
+wide-band speech preferred, and a 1000 ms disable delay for the combo
+firmware. The MTK-specific `bt_stack.conf`/firmware config in the stock
+dump is read only by MediaTek's patched `bluetooth.default.so`, which is
+not shipped (`persist.bluetooth.a2dp_offload.disabled=true` is set for the
+prefix-less name the AOSP stack reads).
 
 ### GPS / GNSS
 
