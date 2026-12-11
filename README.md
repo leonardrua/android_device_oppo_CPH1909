@@ -1041,7 +1041,7 @@ the ARM ABI rule that destructors return `this`; with `close(0)` returning
 fd at offset 4 and returns the object pointer. The same pattern in the
 showlogo shim (`compat/showlogo_abi`) was fixed the same way.
 
-### Silent media playback (stale audio state)
+### Silent media playback (stale patch handle)
 
 Media playback could be silent even though frames reached the PCM
 (`framesWritten` climbing, `writeErrors=0`), with this HAL error on
@@ -1054,36 +1054,43 @@ AudioALSAStreamManager: -setParameters(), do nothing, return
 AudioALSAHardware: Err createAudioPatch 5178
 ```
 
-`routing=10` is the combined speaker|wired-headphone mask (`0xA`), which
-the MTK stream manager does not accept as a routing value. Dock audio
-forcing looked like the source of the extra device
-(`dock_audio_media_enabled=1` → `setForceUse(FOR_DOCK,
-FORCE_ANALOG_DOCK)`), but on-device re-testing disproved it: after the
-latest flash and a reboot the setting was back to 1 with force-use dock
-at 8, yet beep playback was clean and a fresh-logcat search for
-`createAudioPatch|IOport|routing=|Err createAudioPatch|Operation not
-permitted` returned zero lines. Toggling the dock setting changed
-force-use without clearing the routing error in the same uptime.
+The two `10`s are unrelated fields: `routing=10` is the decimal string
+of the OR-ed sink mask `0xA` (speaker|wired-headphone, logged as
+`Mixer->a`), while `IOport = 10` is `sources[0].ext.mix.handle`. The
+failure is not mask parsing. The HAL's `createAudioPatch()` calls
+`AudioALSAStreamManager::setParameters(param, mix.handle)`, which looks
+the IOport up in its out/in stream keyed vectors (keyed by the AF
+io-handle passed to `open_output_stream`); on a miss it logs
+`do nothing, return` and fails with `PERMISSION_DENIED` without ever
+reaching the routing parser.
 
-The failure instead tracks stale audio/HAL patch state accumulated over
-a long uptime (the exact accumulated state is not pinned down); a
-reboot — which reloads that state — clears it. If silence with
-`routing=10` recurs, reboot first before changing audio settings.
+In the original capture all 55 patch attempts (same audioserver pid,
+~22–28 min kernel uptime) failed this way with `IOport = 10`, while
+`dumpsys media.audio_flinger` listed the output threads with I/O
+handles 13 (`AudioOut_D`, primary) and 21 (`AudioOut_15`, active) —
+neither is 10. Handles are (re)allocated during boot/use churn while
+the patch handle stays at 10; once the patch handle and the HAL
+registration keys desync, the exact-key lookup fails deterministically
+until restart (the exact recreation event is not pinned down by the
+logs). Dock forcing was a red herring: `dock_audio_media_enabled=1`
+(`FORCE_ANALOG_DOCK`) explains the extra wired device in the mask, but
+toggling it to 0 in the same uptime left the `IOport = 10` failures
+unchanged, and a reboot with it back at 1 was clean on the build below.
+If the silence ever recurs, reboot first before changing settings.
 
-The tree avoids the broken path entirely instead of relying on reboots:
-`tools/patch-audio-hal-version.py` changes the single `mov r0, #0x300`
-in `AudioALSAHardware::open()` to `#0x200` in
+The tree avoids the broken lookup entirely instead of relying on
+reboots: `tools/patch-audio-hal-version.py` changes the single
+`mov r0, #0x300` in `AudioALSAHardware::open()` to `#0x200` in
 `vendor/lib/hw/audio.primary.mt6765.so` (reapplied by
 `extract-files.sh`), so the HAL reports legacy `audio_hw_device`
 version 2.0. Then `supportsAudioPatches()` is false and AudioFlinger
-routes via `stream->setParameters("routing=<device>")`, which the MTK
-HAL implements, instead of calling the stock `createAudioPatch()` that
-produced the `routing=10` EPERM. This is the build that was verified on
-device: after clearing logcat and playing a beep, playback was clean
-with zero `createAudioPatch`/`routing=`/EPERM lines — even with
-`dock_audio_media_enabled` back at 1 after reboot, as expected since
-the patch path is no longer used. (The dock-audio default-off overlay
-tried in between was removed; it was never the cause.)
+routes via `stream->setParameters("routing=<device>")` directly on the
+opened stream, bypassing `createAudioPatch()` and its IOport lookup.
+Verified on device: after clearing logcat and playing a beep, playback
+was clean with zero `createAudioPatch`/`routing=`/EPERM lines — even
+with `dock_audio_media_enabled` back at 1 after reboot, as expected
+since the patch path is no longer used. (A dock-audio default-off
+overlay was tried in between and removed; it was never the cause.)
 
 ### IMS (VoLTE)
 
