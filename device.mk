@@ -448,13 +448,21 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/rootdir/FWUpgradeInit.rc:$(TARGET_COPY_OUT_ROOT)/FWUpgradeInit.rc
 
-# Stock ramdisk-only FPSGO kernel module
+# FPSGO kernel module (rebuilt against this kernel)
 #
 # The stock boot ramdisk ships lib/modules/fpsgo.ko, and the stock init.mt6765.rc
 # loaded it with `insmod /lib/modules/fpsgo.ko`. Android 10's system image root
 # has no /lib, so the vendor init script in this tree has been edited to load
 # /system/lib/modules/fpsgo.ko -- the path used here. Nothing else in the tree
 # references /lib, so no compatibility symlink is needed.
+#
+# The blob is NOT the stock one: it is rebuilt against the 4.9.80 kernel from
+# the MediaTek fpsgo_cus module (KAGA-KOKO/Kernel_CPH2083 commit d55b4cf,
+# src/fpsgo_main.c + that tree's prebuilt xgf_ko_arm64.o). The built-in
+# performance/fpsgo/fbt/xgf.c exports the xgf_est_slptime_fp function pointer
+# but has no implementation; the module defines xgf_est_slptime and wires the
+# pointer at init. The device README (Building > Kernel) has the rebuild
+# recipe. CONFIG_MTK_FPSGO gates the estimator object in the module Makefile.
 #
 # NOTE: re-extracting vendor/etc/init/hw/init.mt6765.rc from a stock dump
 # restores the old /lib path. Re-apply that one-line edit after any re-extract

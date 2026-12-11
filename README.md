@@ -95,6 +95,39 @@ check for `modversions` modules, so the stock modules still resolve against
 the source-built kernel. The CI workflow clones
 `leonardrua/A5S-8.1-kernel-source` into `kernel/oppo/CPH1909`.
 
+### FPSGO module
+
+`rootdir/modules/fpsgo.ko` is installed as `/system/lib/modules/fpsgo.ko`
+(the vendor `init.mt6765.rc` is edited to insmod that path instead of the
+stock `/lib/modules/fpsgo.ko`; Android 10's system image root has no `/lib`).
+
+The blob is **rebuilt against this kernel**, not the stock one. It is the
+MediaTek `fpsgo_cus` module from KAGA-KOKO/Kernel_CPH2083 (commit `d55b4cf`
+"fpsgo: import module" — `src/fpsgo_main.c` plus that tree's prebuilt
+`xgf_ko_arm64.o`), compiled out-of-tree against the 4.9.80 `a46_defconfig`
+headers. The built-in `performance/fpsgo/fbt/xgf.c` exports the
+`xgf_est_slptime_fp` function pointer but has no implementation of the
+estimator; the module defines `xgf_est_slptime` and assigns the pointer at
+init, so without it the FPSGO sleep-time estimation never runs.
+`CONFIG_MTK_FPSGO` gates the estimator object in the module Makefile.
+
+The stock blob was built against the 4.9.77 stock kernel: its six `xgf_*`
+modversions CRCs match this kernel's (the estimator interface is unchanged),
+but its `module_layout` CRC and its printk-era symbol set differ. The
+rebuilt blob carries this kernel's CRCs and is stripped to the stock blob's
+profile (no debug sections). Rebuild recipe, from a prepared kernel tree
+that has `Module.symvers`:
+
+```sh
+make ARCH=arm64 O=<kernel-out> CROSS_COMPILE=aarch64-linux-gnu- \
+    M=<module-dir> modules
+aarch64-linux-gnu-strip --strip-debug <module-dir>/fpsgo.ko
+```
+
+The module directory holds the commit's `Makefile` and `src/fpsgo_main.c`
+plus the prebuilt `xgf_ko_arm64.o`; the module's `__versions` section is
+filled from the kernel's `Module.symvers`.
+
 ### Patches
 
 `patches/*.patch` are AOSP-side changes applied after `repo sync`; the
