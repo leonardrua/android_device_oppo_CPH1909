@@ -1023,6 +1023,22 @@ VP9 and MPEG4. Both XML overrides are listed in `device.mk` before the vendor
 makefile is inherited, because `PRODUCT_COPY_FILES` keeps the first source for
 a destination.
 
+### Audio HAL device version
+
+The stock 8.1 MTK audio HAL reports `audio_hw_device` version 3.0, so
+AudioFlinger treats it as audio-patch capable and calls its
+`createAudioPatch()` on every playback start. That HAL implementation logs
+`+routing createAudioPatch Mixer->a`, asks its own stream manager to apply
+`routing=10`, gets `do nothing, return` and fails the patch with EPERM, so
+the output analog path is never configured and playback is silent even
+though frames reach the PCM. `tools/patch-audio-hal-version.py` changes the
+single `mov r0, #0x300` in `AudioALSAHardware::open()` to `#0x200`
+(`vendor/lib/hw/audio.primary.mt6765.so`, reapplied by
+`extract-files.sh`). With version 2.0, `supportsAudioPatches()` is false and
+`PlaybackThread::createAudioPatch_l()` falls back to
+`mOutput->stream->setParameters("routing=<device>")`, which the MTK HAL
+does implement.
+
 ### IMS (VoLTE)
 
 The framework must bind the IMS service dynamically: with the AOSP
