@@ -1543,8 +1543,13 @@ does not replace any GPU blob: the stock `vendor/lib{,64}/egl` and
   cleanup enumerate client never finishes, so `fingerprint_enroll()` is
   never called and the sensor never sees a session). The TEE-side enumerate
   returns count 0 at boot, so the missing link is the userspace Egis HAL
-  enumerated callback to the AOSP service; that workaround is not yet
-  implemented.
+  enumerated callback to the AOSP service. The shim therefore wraps
+  `enumerate()`/`set_notify()`: it trampolines notify callbacks and, if no
+  terminal enumerated callback arrives shortly after the vendor
+  `enumerate()` returns, synthesizes one (fid=0, remaining=0) so the
+  cleanup client can finish and enroll can proceed. This path is
+  host-tested against a stub vendor HAL but still needs on-device
+  confirmation.
 * **Face unlock** is userspace-only on CPH1909 (no face driver in the authoritative
   kernel; stock vendor face service/`libmegface`/`libstface*` blobs exist). AOSP 10
   ships no `android.hardware.biometrics.face@1.0` default service, and the vendor

@@ -26,15 +26,31 @@
  * stops at the first module that reports API 2.1 and whose open() succeeds;
  * it then records the winner in persist.sys.fp.vendor.  Silead is first
  * because it is the CPH1909's primary sensor (Egis is the alternate build).
- * The vendor module's own version and methods are used unchanged.
+ * The vendor module's own version and methods are used unchanged, except
+ * for the enumerate() wrapper below.
+ *
+ * Enumerate workaround: Android 10's BiometricServiceBase starts an
+ * internal template-cleanup enumerate client when the HAL connects, and
+ * that client only finishes when the HAL sends a terminal
+ * FINGERPRINT_TEMPLATE_ENUMERATING callback (fid=0, remaining=0 when the
+ * gallery is empty).  The Egis vendor HAL enumerates fine in its TEE
+ * (enrolled_count=0) but never delivers that terminal callback to the
+ * AOSP service, so the cleanup client wedges forever and every real
+ * client (enroll/authenticate) is queued behind it.  The wrapper below
+ * trampolines notify() to observe the terminal callback and, if the
+ * vendor HAL has not sent one shortly after enumerate() returns,
+ * synthesizes it.  See install_enumerate_wrapper().
  */
 
 #define LOG_TAG "FingerprintShim"
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <cutils/properties.h>
 #include <log/log.h>
@@ -63,6 +79,106 @@ static const struct fp_vendor kFpVendors[] = {
 };
 
 #define FP_VENDOR_COUNT (sizeof(kFpVendors) / sizeof(kFpVendors[0]))
+
+/*
+ * Enumerate-callback workaround (see the file header).  There is exactly
+ * one fingerprint device per process, so plain statics are sufficient.
+ */
+static fingerprint_device_t *g_vendor_dev;
+static int (*g_vendor_enumerate)(fingerprint_device_t *dev);
+static int (*g_vendor_set_notify)(fingerprint_device_t *dev,
+                                  fingerprint_notify_t notify);
+static fingerprint_notify_t g_service_notify;
+static volatile int g_enum_terminal_seen;
+static volatile int g_enum_generation;
+
+static void shim_notify(const fingerprint_msg_t *msg) {
+    if (msg != NULL && msg->type == FINGERPRINT_TEMPLATE_ENUMERATING &&
+        msg->data.enumerated.remaining_templates == 0) {
+        g_enum_terminal_seen = 1;
+    }
+    if (g_service_notify != NULL) {
+        g_service_notify(msg);
+    }
+}
+
+static int shim_set_notify(fingerprint_device_t *dev,
+                           fingerprint_notify_t notify) {
+    (void)dev;
+    g_service_notify = notify;
+    if (g_vendor_set_notify != NULL) {
+        return g_vendor_set_notify(g_vendor_dev, shim_notify);
+    }
+    g_vendor_dev->notify = shim_notify;
+    return 0;
+}
+
+static void synthesize_terminal_enumerated(void) {
+    fingerprint_msg_t msg;
+
+    memset(&msg, 0, sizeof(msg));
+    msg.type = FINGERPRINT_TEMPLATE_ENUMERATING;
+    msg.data.enumerated.finger.gid = 0;
+    msg.data.enumerated.finger.fid = 0;
+    msg.data.enumerated.remaining_templates = 0;
+    ALOGW("Vendor HAL sent no terminal enumerated callback; synthesizing one");
+    g_enum_terminal_seen = 1;
+    g_service_notify(&msg);
+}
+
+static void *enum_watchdog(void *arg) {
+    int generation = (int)(uintptr_t)arg;
+
+    /* Grace period for vendors that deliver enumerate callbacks
+     * asynchronously from their own thread after enumerate() returns. */
+    usleep(500 * 1000);
+    if (generation == g_enum_generation && !g_enum_terminal_seen &&
+        g_service_notify != NULL) {
+        synthesize_terminal_enumerated();
+    }
+    return NULL;
+}
+
+static int shim_enumerate(fingerprint_device_t *dev) {
+    int ret;
+    int generation;
+    pthread_t thread;
+    (void)dev;
+
+    /* If the service assigned dev->notify directly instead of calling
+     * set_notify(), capture it and route it through the trampoline so
+     * terminal callbacks are observable. */
+    if (g_service_notify == NULL && g_vendor_dev->notify != NULL &&
+        g_vendor_dev->notify != shim_notify) {
+        g_service_notify = g_vendor_dev->notify;
+        g_vendor_dev->notify = shim_notify;
+    }
+
+    g_enum_terminal_seen = 0;
+    generation = ++g_enum_generation;
+    ret = g_vendor_enumerate(g_vendor_dev);
+    if (ret == 0 && !g_enum_terminal_seen && g_service_notify != NULL) {
+        if (pthread_create(&thread, NULL, enum_watchdog,
+                           (void *)(uintptr_t)generation) == 0) {
+            pthread_detach(thread);
+        } else {
+            synthesize_terminal_enumerated();
+        }
+    }
+    return ret;
+}
+
+static void install_enumerate_wrapper(fingerprint_device_t *dev) {
+    g_vendor_dev = dev;
+    g_vendor_enumerate = dev->enumerate;
+    g_vendor_set_notify = dev->set_notify;
+    if (g_vendor_enumerate != NULL) {
+        dev->enumerate = shim_enumerate;
+    }
+    if (g_vendor_set_notify != NULL) {
+        dev->set_notify = shim_set_notify;
+    }
+}
 
 static int fingerprint_open(const hw_module_t *module, const char *id,
                             hw_device_t **device);
@@ -167,6 +283,8 @@ static int fingerprint_open(const hw_module_t *module, const char *id,
         if (property_set(FP_VENDOR_PROP, vendor->name) != 0) {
             ALOGW("Could not set %s=%s (non-fatal)", FP_VENDOR_PROP, vendor->name);
         }
+
+        install_enumerate_wrapper((fingerprint_device_t *)*device);
 
         ALOGI("Forwarding fingerprint to %s (%s)", path, vendor->model);
 
