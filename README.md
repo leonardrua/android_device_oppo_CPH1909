@@ -1041,21 +1041,37 @@ the ARM ABI rule that destructors return `this`; with `close(0)` returning
 fd at offset 4 and returns the object pointer. The same pattern in the
 showlogo shim (`compat/showlogo_abi`) was fixed the same way.
 
-### Audio HAL device version
+### Silent media playback (dock audio forcing)
 
-The stock 8.1 MTK audio HAL reports `audio_hw_device` version 3.0, so
-AudioFlinger treats it as audio-patch capable and calls its
-`createAudioPatch()` on every playback start. That HAL implementation logs
-`+routing createAudioPatch Mixer->a`, asks its own stream manager to apply
-`routing=10`, gets `do nothing, return` and fails the patch with EPERM, so
-the output analog path is never configured and playback is silent even
-though frames reach the PCM. `tools/patch-audio-hal-version.py` changes the
-single `mov r0, #0x300` in `AudioALSAHardware::open()` to `#0x200`
-(`vendor/lib/hw/audio.primary.mt6765.so`, reapplied by
-`extract-files.sh`). With version 2.0, `supportsAudioPatches()` is false and
-`PlaybackThread::createAudioPatch_l()` falls back to
-`mOutput->stream->setParameters("routing=<device>")`, which the MTK HAL
-does implement.
+Media playback was silent even though frames reached the PCM
+(`framesWritten` climbing, `writeErrors=0`). The HAL log showed the
+real clue on every playback start:
+
+```
+AudioALSAHardware: +routing createAudioPatch Mixer->a
+AudioALSAStreamManager: +setParameters(), IOport = 10, keyValuePairs = routing=10
+AudioALSAStreamManager: -setParameters(), do nothing, return
+AudioALSAHardware: Err createAudioPatch 5178
+```
+
+`routing=10` is the combined speaker|wired-headphone mask (`0xA`), which
+the MTK stream manager does not accept as a routing value. The extra
+device comes from AOSP's default `dock_audio_media_enabled=1`:
+`AudioService` then calls `setForceUse(FOR_DOCK, FORCE_ANALOG_DOCK)`, and
+the policy engine adds the analog-dock/wired device to the media output
+selection (`dumpsys audio` showed `Force use for dock: 8`). This device
+has no analog dock accessory. Setting
+`settings put global dock_audio_media_enabled 0` (force-use dock →
+`FORCE_NONE`) makes the selection speaker-only and playback audible —
+verified on device.
+
+The tree now defaults the setting to 0 instead of relying on the runtime
+toggle (`def_dock_audio_media_enabled` in
+`overlay/frameworks/base/packages/SettingsProvider/res/values/defaults.xml`),
+so a clean flash is audible without adb. An earlier attempt instead
+downgraded the stock HAL's reported `audio_hw_device` version from 3.0 to
+2.0 to bypass `createAudioPatch()`; that was unnecessary once the phantom
+dock device is gone, so the stock HAL byte stream is restored unchanged.
 
 ### IMS (VoLTE)
 

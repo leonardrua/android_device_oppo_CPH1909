@@ -229,14 +229,6 @@ function blob_fixup() {
         vendor/bin/mnld)
             patchelf --add-needed "libutilscallstack.so" "${2}"
             ;;
-        # AudioFlinger uses the HAL's createAudioPatch() when the 8.1 MTK
-        # audio HAL reports audio_hw_device version 3.0; that implementation
-        # rejects its own routing request and playback stays silent. Report
-        # 2.0 so AudioFlinger routes via stream set_parameters() instead.
-        # The 64-bit copy is unused (AUDIOSERVER_MULTILIB := 32).
-        vendor/lib/hw/audio.primary.mt6765.so)
-            python3 "${MY_DIR}/tools/patch-audio-hal-version.py" "${2}"
-            ;;
     esac
 }
 

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Default for Settings.Global.dock_audio_media_enabled.
+
+    AOSP defaults this to 1, which makes AudioService call
+    setForceUse(FOR_DOCK, FORCE_ANALOG_DOCK). The policy engine then adds
+    the analog dock/wired-headphone device to the media output selection
+    on this device, producing the combined speaker|wired routing (0xA)
+    that the stock MTK audio HAL cannot apply ("routing=10" -> EPERM) and
+    leaving playback silent. This device has no analog dock accessory, so
+    default dock audio to disabled; users can re-enable it in Settings.
+    Verified on device: with the setting at 0, force-use for dock reads
+    FORCE_NONE and media playback is audible.
+-->
+<resources>
+    <integer name="def_dock_audio_media_enabled">0</integer>
+</resources>
