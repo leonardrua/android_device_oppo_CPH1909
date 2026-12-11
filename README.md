@@ -1534,7 +1534,17 @@ does not replace any GPU blob: the stock `vendor/lib{,64}/egl` and
   `device.mk` builds `android.hardware.biometrics.fingerprint@2.1-service` and
   first-wins `PRODUCT_COPY_FILES` overrides disable the stock ColorOS `fps_hal` /
   `fpay_hal` services, which register `vendor.oppo.hardware.biometrics.fingerprint@2.1`
-  (not the AOSP interface) and would contend for the sensor node.
+  (not the AOSP interface) and would contend for the sensor node. On hardware
+  the Silead probe reads `ChipID=0` (this unit's sensor is the Egis ET520 —
+  its TEE init/calibration succeeds and returns real frames), so the shim
+  falls back to Egis and the service registers and answers `pre_enroll`, but
+  enrollment currently wedges in the framework: every enroll attempt stops
+  at `Internal cleanup in progress` (`BiometricServiceBase`'s template
+  cleanup enumerate client never finishes, so `fingerprint_enroll()` is
+  never called and the sensor never sees a session). The TEE-side enumerate
+  returns count 0 at boot, so the missing link is the userspace Egis HAL
+  enumerated callback to the AOSP service; that workaround is not yet
+  implemented.
 * **Face unlock** is userspace-only on CPH1909 (no face driver in the authoritative
   kernel; stock vendor face service/`libmegface`/`libstface*` blobs exist). AOSP 10
   ships no `android.hardware.biometrics.face@1.0` default service, and the vendor
