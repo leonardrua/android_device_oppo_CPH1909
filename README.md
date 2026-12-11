@@ -1068,10 +1068,22 @@ force-use without clearing the routing error in the same uptime.
 The failure instead tracks stale audio/HAL patch state accumulated over
 a long uptime (the exact accumulated state is not pinned down); a
 reboot — which reloads that state — clears it. If silence with
-`routing=10` recurs, reboot first before changing audio settings. No
-tree workaround is retained for this: the stock HAL (device version
-3.0) is kept byte-identical, and earlier attempts (HAL version 2.0
-downgrade, dock-audio default off) were reverted as unnecessary.
+`routing=10` recurs, reboot first before changing audio settings.
+
+The tree avoids the broken path entirely instead of relying on reboots:
+`tools/patch-audio-hal-version.py` changes the single `mov r0, #0x300`
+in `AudioALSAHardware::open()` to `#0x200` in
+`vendor/lib/hw/audio.primary.mt6765.so` (reapplied by
+`extract-files.sh`), so the HAL reports legacy `audio_hw_device`
+version 2.0. Then `supportsAudioPatches()` is false and AudioFlinger
+routes via `stream->setParameters("routing=<device>")`, which the MTK
+HAL implements, instead of calling the stock `createAudioPatch()` that
+produced the `routing=10` EPERM. This is the build that was verified on
+device: after clearing logcat and playing a beep, playback was clean
+with zero `createAudioPatch`/`routing=`/EPERM lines — even with
+`dock_audio_media_enabled` back at 1 after reboot, as expected since
+the patch path is no longer used. (The dock-audio default-off overlay
+tried in between was removed; it was never the cause.)
 
 ### IMS (VoLTE)
 

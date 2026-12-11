@@ -229,6 +229,17 @@ function blob_fixup() {
         vendor/bin/mnld)
             patchelf --add-needed "libutilscallstack.so" "${2}"
             ;;
+        # With the stock HAL reporting audio_hw_device version 3.0,
+        # AudioFlinger calls its createAudioPatch(), which logs
+        # "+routing createAudioPatch Mixer->a" / "routing=10" and fails
+        # with EPERM once stale patch state accumulates over uptime,
+        # leaving playback silent (a reboot cleared it). Report 2.0 so
+        # AudioFlinger routes via stream set_parameters() instead, which
+        # the MTK HAL implements. The 64-bit copy is unused
+        # (AUDIOSERVER_MULTILIB := 32).
+        vendor/lib/hw/audio.primary.mt6765.so)
+            python3 "${MY_DIR}/tools/patch-audio-hal-version.py" "${2}"
+            ;;
     esac
 }
 
