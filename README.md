@@ -1544,7 +1544,8 @@ does not replace any GPU blob: the stock `vendor/lib{,64}/egl` and
   never called and the sensor never sees a session). The TEE-side enumerate
   returns count 0 at boot, so the missing link is the userspace Egis HAL
   enumerated callback to the AOSP service. The shim therefore wraps
-  `enumerate()`/`set_notify()`: it trampolines notify callbacks and, if no
+  `enumerate()`/`set_notify()` for the Egis backend only (the Silead
+  backend is left untouched): it trampolines notify callbacks and, if no
   terminal enumerated callback arrives shortly after the vendor
   `enumerate()` returns, synthesizes one (fid=0, remaining=0) so the
   cleanup client can finish and enroll can proceed. This path is

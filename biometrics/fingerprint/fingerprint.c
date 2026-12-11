@@ -284,7 +284,11 @@ static int fingerprint_open(const hw_module_t *module, const char *id,
             ALOGW("Could not set %s=%s (non-fatal)", FP_VENDOR_PROP, vendor->name);
         }
 
-        install_enumerate_wrapper((fingerprint_device_t *)*device);
+        /* The lost-terminal-callback bug is Egis-specific; leave the
+         * Silead backend completely untouched on units that have it. */
+        if (strcmp(vendor->name, "egis") == 0) {
+            install_enumerate_wrapper((fingerprint_device_t *)*device);
+        }
 
         ALOGI("Forwarding fingerprint to %s (%s)", path, vendor->model);
 
