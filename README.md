@@ -1041,11 +1041,11 @@ the ARM ABI rule that destructors return `this`; with `close(0)` returning
 fd at offset 4 and returns the object pointer. The same pattern in the
 showlogo shim (`compat/showlogo_abi`) was fixed the same way.
 
-### Silent media playback (dock audio forcing)
+### Silent media playback (stale audio state)
 
-Media playback was silent even though frames reached the PCM
-(`framesWritten` climbing, `writeErrors=0`). The HAL log showed the
-real clue on every playback start:
+Media playback could be silent even though frames reached the PCM
+(`framesWritten` climbing, `writeErrors=0`), with this HAL error on
+every playback start:
 
 ```
 AudioALSAHardware: +routing createAudioPatch Mixer->a
@@ -1055,23 +1055,23 @@ AudioALSAHardware: Err createAudioPatch 5178
 ```
 
 `routing=10` is the combined speaker|wired-headphone mask (`0xA`), which
-the MTK stream manager does not accept as a routing value. The extra
-device comes from AOSP's default `dock_audio_media_enabled=1`:
-`AudioService` then calls `setForceUse(FOR_DOCK, FORCE_ANALOG_DOCK)`, and
-the policy engine adds the analog-dock/wired device to the media output
-selection (`dumpsys audio` showed `Force use for dock: 8`). This device
-has no analog dock accessory. Setting
-`settings put global dock_audio_media_enabled 0` (force-use dock →
-`FORCE_NONE`) makes the selection speaker-only and playback audible —
-verified on device.
+the MTK stream manager does not accept as a routing value. Dock audio
+forcing looked like the source of the extra device
+(`dock_audio_media_enabled=1` → `setForceUse(FOR_DOCK,
+FORCE_ANALOG_DOCK)`), but on-device re-testing disproved it: after the
+latest flash and a reboot the setting was back to 1 with force-use dock
+at 8, yet beep playback was clean and a fresh-logcat search for
+`createAudioPatch|IOport|routing=|Err createAudioPatch|Operation not
+permitted` returned zero lines. Toggling the dock setting changed
+force-use without clearing the routing error in the same uptime.
 
-The tree now defaults the setting to 0 instead of relying on the runtime
-toggle (`def_dock_audio_media_enabled` in
-`overlay/frameworks/base/packages/SettingsProvider/res/values/defaults.xml`),
-so a clean flash is audible without adb. An earlier attempt instead
-downgraded the stock HAL's reported `audio_hw_device` version from 3.0 to
-2.0 to bypass `createAudioPatch()`; that was unnecessary once the phantom
-dock device is gone, so the stock HAL byte stream is restored unchanged.
+The failure instead tracks stale audio/HAL patch state accumulated over
+a long uptime (the exact accumulated state is not pinned down); a
+reboot — which reloads that state — clears it. If silence with
+`routing=10` recurs, reboot first before changing audio settings. No
+tree workaround is retained for this: the stock HAL (device version
+3.0) is kept byte-identical, and earlier attempts (HAL version 2.0
+downgrade, dock-audio default off) were reverted as unnecessary.
 
 ### IMS (VoLTE)
 
