@@ -13,6 +13,7 @@
 #include <utils/StrongPointer.h>
 
 #include <stdlib.h>
+#include <unistd.h>
 
 using namespace android;
 
@@ -82,6 +83,14 @@ extern "C" void* _Znwj(unsigned int size) {
 }
 
 // Fence's destructor became inline; the blob still imports the out-of-line one.
-void shim_fenceDtor(Fence*)
+// Like compat/camera_abi, return `this` (the ARM C++ ABI has destructors
+// return the object pointer in r0, and the 8.1 caller's delete sequence
+// relies on it) and close the fd at +4 instead of leaking it.
+void* shim_fenceDtor(Fence* self)
     __asm__("_ZN7android5FenceD1Ev");
-void shim_fenceDtor(Fence*) {}
+void* shim_fenceDtor(Fence* self) {
+    if (self != nullptr && self->get() >= 0) {
+        close(self->get());
+    }
+    return self;
+}

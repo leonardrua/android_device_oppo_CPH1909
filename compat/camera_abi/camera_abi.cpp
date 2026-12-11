@@ -106,16 +106,37 @@ _ZN7android19GraphicBufferMapper4lockEPK13native_handlejRKNS_4RectEPPv(
 // Android 8.1's Fence held a plain int fd and exported ~Fence() from libui;
 // Android 10 keeps the fd in base::unique_fd and inlines the destructor, so
 // libui no longer exports it. The stock MTK OMX video libraries still import
-// the destructor thunk and fail to load without it. Close the legacy fd.
+// the destructor thunk and fail to load without it. Close the fd.
+//
+// Layout in both versions is { int32 mCount (LightRefBase) @0, int fd @4 }:
+// the fd is at +4. Reading +0 instead returns the strong count, which
+// MtkOmxVdec::WaitFence has already decremented to 0, so close(0) ran and the
+// real fence fd leaked.
+//
+// The wrappers must also return `thiz` in r0. The 8.1 caller's inlined
+// LightRefBase::decStrong() emits
+//   ptr->~Fence(); operator delete(ptr);
+// without reloading ptr, relying on the ARM C++ ABI rule that a destructor
+// returns `this`. A plain void shim leaves close()'s return value in r0
+// (0, then -1 once fd 0 is closed), so operator delete() called je_free(-1)
+// and media.codec segfaulted on every hardware decode. Returning thiz
+// explicitly restores the ABI contract.
 static void fence_destroy(void* thiz) {
-    int fd = *static_cast<int*>(thiz);
+    int fd = static_cast<int*>(thiz)[1];
     if (fd >= 0) {
         close(fd);
     }
 }
 
-extern "C" void _ZN7android5FenceD1Ev(void* thiz) { fence_destroy(thiz); }
-extern "C" void _ZN7android5FenceD2Ev(void* thiz) { fence_destroy(thiz); }
+extern "C" void* _ZN7android5FenceD1Ev(void* thiz) {
+    fence_destroy(thiz);
+    return thiz;
+}
+
+extern "C" void* _ZN7android5FenceD2Ev(void* thiz) {
+    fence_destroy(thiz);
+    return thiz;
+}
 
 // Old ABI: GraphicBuffer::lock(usage, vptr). Android 10's libui only exports
 // the 4-argument overload, so forward with dummy stride/generation outputs.

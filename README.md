@@ -1023,6 +1023,24 @@ VP9 and MPEG4. Both XML overrides are listed in `device.mk` before the vendor
 makefile is inherited, because `PRODUCT_COPY_FILES` keeps the first source for
 a destination.
 
+### Hardware video decode crash (`media.codec`)
+
+Hardware H.264 decode segfaulted in `je_free` from
+`MtkOmxVdec::WaitFence()` (`libMtkOmxVdecEx.so`), killing
+`android.hardware.media.omx@1.0-service` on every attempt. `WaitFence()`
+wraps the frame fence in an `android::Fence` (`new Fence(fd)`, refcount
+inc/dec around `Fence::wait(1000)`, destructor + `operator delete` at
+count 0). Android 10's libui no longer exports `Fence::~Fence()`, so the
+thunk is provided by `libcamera_abi_v28`. That shim had two bugs: it read
+the fd from offset 0 — the `LightRefBase` strong count, already decremented
+to 0, so it closed fd 0 and leaked the fence fd — and it returned `close()`'s
+result in `r0` instead of `this`. The 8.1 caller's inlined `decStrong()` does
+`ptr->~Fence(); operator delete(ptr);` without reloading `ptr`, relying on
+the ARM ABI rule that destructors return `this`; with `close(0)` returning
+`-1` once fd 0 was closed, it called `je_free(-1)`. The shim now closes the
+fd at offset 4 and returns the object pointer. The same pattern in the
+showlogo shim (`compat/showlogo_abi`) was fixed the same way.
+
 ### Audio HAL device version
 
 The stock 8.1 MTK audio HAL reports `audio_hw_device` version 3.0, so
