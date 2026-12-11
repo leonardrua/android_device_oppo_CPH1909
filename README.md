@@ -99,7 +99,8 @@ the source-built kernel. The CI workflow clones
 
 `patches/*.patch` are AOSP-side changes applied after `repo sync`; the
 matching `.project` file names the repository they belong to. The CI
-workflow applies each patch and fails if it no longer applies.
+workflow applies each patch and fails if it no longer applies. (Numbering
+is historical: there is no `0003` in the current set.)
 
 | Patch | Project | Purpose |
 | --- | --- | --- |
@@ -298,6 +299,33 @@ both. Without them the linker aborts every vendor HAL with
 `libhidltransport`, `libhidltransport.vendor`, `libhwbinder` and
 `libhwbinder.vendor` (the `.vendor` variants are needed inside the vendor
 namespace).
+
+### Compatibility libraries (`compat/`)
+
+Several 8.1 blobs import symbols Android 10 removed, renamed or hid behind
+version scripts. `compat/` provides small source-built replacement libraries
+for them (linked via `patchelf --add-needed` where needed, or shipped at the
+stock `/system` paths where the consumer is a system binary):
+
+* `libaudio_abi_v28` — `audio::V2_0::toString(Result)` helper dropped from
+  the Android 10 audio VNDK lib.
+* `libbase_compat` — `android::base` `string_view` `StartsWith`/`EndsWith`
+  overloads for processes that load both `libbase-v28.so` and Android 10
+  VNDK-SP libraries.
+* `libcamera_abi_v28` — camera HIDL `toString()` helpers, the old
+  `GraphicBufferMapper::lock()`/`GraphicBuffer::lock()` signatures, and
+  `Fence::~Fence()` (see *Hardware video decode crash*).
+* `libims_abi_v28` (+ `_system`) — stagefright `HTTPBase` socket-tagging
+  no-ops for the 8.1 IMS stack.
+* `libradio_abi_v28` — radio HIDL `operator==`/`toString()` helpers the 8.1
+  RIL imports.
+* `libsensor_abi_v28` — `AppOpsManager` stubs for the vendor copy of
+  `libsensor.so`.
+* `libvtservice_abi_v28` (+ `_system`) — the old `MediaSource` non-virtual
+  destructor thunk for the 8.1 ViLTE libraries.
+* `libwifi_abi_v28` — the wifi HIDL `toString()` helper dropped in Android 10.
+* `libshim_showlogo` (system namespace) — SurfaceFlinger API forwards for the
+  KPOC charger blobs.
 
 ### VINTF
 

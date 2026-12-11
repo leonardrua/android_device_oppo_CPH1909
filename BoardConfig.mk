@@ -16,7 +16,8 @@ DEVICE_PATH := device/oppo/CPH1909
 #     into it), but first-stage init mounts that image at /system and pivots
 #     the root to it.
 #   - Legacy Treble: the vendor interface is O-MR1 (API 27, FCM level 2), so
-#     manifest.xml declares target-level="2" and the build uses VNDK-lite.
+#     manifest.xml declares target-level="2"; the build itself uses full VNDK
+#     (BOARD_VNDK_VERSION := current, below).
 #
 # Architecture
 TARGET_ARCH := arm64
