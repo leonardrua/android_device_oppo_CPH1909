@@ -224,14 +224,17 @@ already exist in recovery's `init.rc`, and init fills `sys.usb.controller`
 from `/sys/class/udc`. `sys.usb.ffs.aio_compat` is deliberately not set: this
 4.9 `f_fs.c` implements AIO, which is what the stock 8.1 userspace used.
 
-### init fatal errors reboot to recovery
+### init fatal errors
 
-`androidboot.init_fatal_reboot_target=recovery` in `BOARD_KERNEL_CMDLINE`
-makes every init fatal exit (`LOG(FATAL)`, `CHECK()`, fatal signal in
-debuggable builds) call `RebootSystem(..., "recovery")` instead of the
-default `bootloader`, so a broken boot parks in recovery rather than hanging
-at the logo. The previous boot's log is preserved by the MTK ram console:
-read `/proc/last_kmsg` or `/sys/fs/pstore/console-ramoops-0`.
+`androidboot.init_fatal_reboot_target=recovery` is deliberately **not** set:
+OPPO's LK only copies the leading tokens of the boot.img command line (the
+same truncation documented for the `selinux` token placement in
+`BoardConfig.mk`), so the token does not reliably fit or reach init. Init
+therefore uses its default fatal-reboot target (`bootloader`) for
+`LOG(FATAL)`/`CHECK()` exits (and, in debuggable builds, fatal signals).
+To diagnose a fatal boot instead, use the MTK ram console, which preserves
+the previous boot's log: read `/proc/last_kmsg` or
+`/sys/fs/pstore/console-ramoops-0` from recovery.
 
 ## Android 10 porting notes
 
@@ -482,8 +485,10 @@ WFD, Platform, Storage, USB, Dalvik, Power, Misc). Notable:
 * `BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true`.
 * `BUILD_BROKEN_USES_BUILD_COPY_HEADERS := true`.
 * `BOARD_AVB_ENABLE := false`; `VENDOR_SECURITY_PATCH := 2021-04-05`;
-  `androidboot.init_fatal_reboot_target=recovery`;
-  `androidboot.selinux=permissive` (bring-up).
+  `androidboot.selinux=permissive` (bring-up). No
+  `androidboot.init_fatal_reboot_target`: OPPO's LK truncates the cmdline
+  to its leading tokens, so it would not reliably reach init (see
+  *init fatal errors*).
 
 ## Media
 
