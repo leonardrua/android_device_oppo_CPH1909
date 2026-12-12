@@ -47,7 +47,7 @@ Lunch choices are declared in `AndroidProducts.mk` (`COMMON_LUNCH_CHOICES`):
 | `power/`, `light/` | source power and lights HALs |
 | `interfaces/vendor/` | reconstructed vendor face HIDL interface |
 | `patches/` | AOSP-side patches applied by CI (each with a `.project` companion) |
-| `tools/` | blob patchers (`patch-audio-hal-version.py`, `patch-mtk-ril-parcel-abi.py`, `patch-libmtk-vt-wrapper.py`) |
+| `tools/` | blob patchers (`patch-audio-hal-version.py`, `patch-mtk-ril-parcel-abi.py`) |
 | `.github/workflows/` | `build.yml`, `publish.yml`, `recovery-build.yml`, `ci.yml` |
 
 ## Building
@@ -826,15 +826,17 @@ donor boot jars (`mediatek-{common,ims-base,ims-common}.jar`) installed as
 matched to it. `configs/permissions/privapp-permissions-ims.xml` allowlists
 the apps' privileged permissions. The video-telephony chain
 (`/system/bin/vtservice` and its MTK dependency closure) is shipped with
-`compat/vtservice_abi` covering its 8.1 ABI needs. The donor APK also
-calls two VT natives (`nUpdateNetworkTable`,
-`nSetCameraParametersWithSim`) that the stock 8.1
-`libmtk_vt_wrapper.so` does not export; invoking an unresolved native
-segfaulted `com.mediatek.ims` in ART's JNI trampoline on every service
-start (the network callback fires on registration, on the
-ProviderHandler thread). `tools/patch-libmtk-vt-wrapper.py` repurposes
-two never-invoked exports (`nSnapshot`, `nStartRecording`) as
-return-0 stubs under the missing names, in both lib and lib64 copies.
+`compat/vtservice_abi` covering its 8.1 ABI needs.
+`libmtk_vt_wrapper.so` (lib and lib64) is likewise the donor RMX1941
+QP1A build, not this dump's 8.1 one: the donor APK calls
+`nUpdateNetworkTable` and `nSetCameraParametersWithSim`, which the 8.1
+library does not export, and invoking an unresolved native segfaulted
+`com.mediatek.ims` in ART's JNI trampoline on every service start (the
+network callback fires on registration, on the ProviderHandler
+thread). The donor library exports exactly the APK's 18 natives with
+the same DT_NEEDED closure. Both files are `-`-prefixed in
+`proprietary-files.txt` (donor-imported, like the APK); see its IMS
+comment block.
 
 ## Other hardware
 

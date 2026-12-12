@@ -240,18 +240,6 @@ function blob_fixup() {
         vendor/lib/hw/audio.primary.mt6765.so)
             python3 "${MY_DIR}/tools/patch-audio-hal-version.py" "${2}"
             ;;
-        # The donor (Realme C2 QP1A) ImsService.apk calls two VT
-        # natives (nUpdateNetworkTable at network registration,
-        # nSetCameraParametersWithSim from postEventFromNative) that
-        # the stock 8.1 libmtk_vt_wrapper.so does not export; invoking
-        # an unresolved native segfaulted com.mediatek.ims in ART's
-        # generic JNI trampoline on every service start. Repurpose two
-        # never-invoked exports (nSnapshot/nStartRecording) as stubs
-        # returning 0 under the missing names.
-        system/lib/libmtk_vt_wrapper.so)
-        system/lib64/libmtk_vt_wrapper.so)
-            python3 "${MY_DIR}/tools/patch-libmtk-vt-wrapper.py" "${2}"
-            ;;
     esac
 }
 

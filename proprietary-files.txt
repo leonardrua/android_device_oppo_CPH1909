@@ -171,6 +171,16 @@ system/lib/libsink.so
 # names (vendor.volte_imcb / vendor.volte_stack / vendor.volte_ua) but keep
 # this device's legacy mtk.md1.status triggers, because the 8.1 modem/RIL
 # still sets that property. The donor volte_md_status daemon is not shipped.
+#
+# libmtk_vt_wrapper.so is likewise the donor (RMX1941 QP1A) version, not
+# this dump's 8.1 build: the donor APK calls nUpdateNetworkTable and
+# nSetCameraParametersWithSim, which the 8.1 library does not export --
+# invoking the unresolved native segfaulted com.mediatek.ims in ART's JNI
+# trampoline on every service start (the network callback fires on
+# registration). The donor library exports exactly the APK's 18 natives
+# and has the same DT_NEEDED closure as the stock one, so it is a drop-in
+# replacement. Re-extracting from a stock dump would restore the 8.1
+# library; restore the donor one after any re-extract (hence the '-').
 
 -system/priv-app/ImsService/ImsService.apk
 system/bin/vtservice
@@ -237,7 +247,7 @@ system/lib/libfile_op_mtk.so
 system/lib/libged_kpi.so
 system/lib/libhwm_mtk.so
 system/lib/libmediatek_exceptionlog.so
-system/lib/libmtk_vt_wrapper.so
+-system/lib/libmtk_vt_wrapper.so
 system/lib/libmtkaudio_utils.so
 system/lib/libmtkavenhancements.so
 system/lib/libmtklimiter.so
@@ -270,7 +280,7 @@ system/lib64/libhwm_mtk.so
 system/lib64/libion_mtk_sys.so
 system/lib64/libion_ulit_sys.so
 system/lib64/libmediatek_exceptionlog.so
-system/lib64/libmtk_vt_wrapper.so
+-system/lib64/libmtk_vt_wrapper.so
 system/lib64/libmtkaudio_utils.so
 system/lib64/libmtkavenhancements.so
 system/lib64/libmtkbluetooth_jni.so
