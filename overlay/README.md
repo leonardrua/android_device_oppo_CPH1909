@@ -173,6 +173,7 @@ mistaken for a stock framework default.
 | `config_num_physical_slots` | `2` | the stock vendor build.prop sets ro.telephony.sim.count=2 |
 | `rounded_corner_radius` | `82px` | all eight real 720x1520 LCM drivers in the stock a46 kernel set corner_pattern_height = corner_pattern_height_bot = 82 (the virtual panel is not a real LCM) |
 | `rounded_corner_content_padding` | `82px` | navigation_layout.xml uses it as the start/end margin; it has to clear the 82px hardware corner pattern |
+| `status_bar_padding_start` / `status_bar_padding_end` | `26dp` | the status bar does not read `rounded_corner_content_padding`; `PhoneStatusBarView.updateResources()` pads `status_bar_contents` with these two dimens only, and the 8dp default (16px at 320dpi) leaves the clock and system icons inside the 82px corner pattern. 26dp (52px) clears the corner at the status bar's vertical centre and still clears it with the 5dp keyguard burn-in shift |
 
 ## Power profile
 
@@ -216,5 +217,5 @@ framework reads, so that is the name used here.
 |---|---|
 | `frameworks/base/core/res/res/values/config.xml` | device configuration |
 | `frameworks/base/core/res/res/values/dimens.xml` | stock status bar height and the 82px hardware corner radius |
-| `frameworks/base/packages/SystemUI/res/values/dimens.xml` | nav content margin for the 82px corners |
+| `frameworks/base/packages/SystemUI/res/values/dimens.xml` | nav content margin for the 82px corners, and the status bar side padding that keeps the clock and system icons out of them |
 | `frameworks/base/core/res/res/xml/power_profile.xml` | stock power model, LOS 17.1 keys |

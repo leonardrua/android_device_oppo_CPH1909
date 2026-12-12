@@ -36,6 +36,8 @@ TARGET_SCREEN_WIDTH := 720
 #                            cutout, telephony, Wi-Fi, Bluetooth, ...)
 #   values/dimens.xml        stock status_bar_height for the 55px notch
 #                            and the 82px hardware corner radius
+#   SystemUI dimens.xml      nav margin for the 82px corners, and the
+#                            status bar side padding that clears them
 #   xml/power_profile.xml    energy model for BatteryStats, with the 8.1
 #                            CPU keys mapped to the names Android 10 reads
 #
