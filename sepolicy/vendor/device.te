@@ -230,6 +230,7 @@ allow oppoalgo_daemon hal_configstore_default:binder call;
 
 type silead_fpd_device, dev_type;
 type egis_device, dev_type;
+type fm_device, dev_type;
 
 # Stock 8.1 data types; face_* need core_data_file_type for the /data rule.
 type silead_fpd_data_file, file_type, data_file_type;
@@ -239,6 +240,11 @@ type face_picture_file, file_type, data_file_type, core_data_file_type;
 typeattribute hal_face_default data_between_core_and_vendor_violators;
 allow hal_fingerprint_default silead_fpd_device:chr_file rw_file_perms;
 allow hal_fingerprint_default egis_device:chr_file rw_file_perms;
+
+# FM radio: stock policy grants system_app (the LineageOS FMRadio app runs
+# as android.uid.system with libfmjni opening /dev/fm) and the audio HAL.
+allow system_app fm_device:chr_file rw_file_perms;
+allow hal_audio_default fm_device:chr_file rw_file_perms;
 allow hal_fingerprint_default silead_fpd_data_file:file create_file_perms;
 allow hal_fingerprint_default silead_fpd_data_file:dir { ioctl read write getattr lock add_name remove_name search open };
 allow hal_face face_data_file:file create_file_perms;
