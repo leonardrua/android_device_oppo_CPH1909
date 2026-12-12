@@ -56,6 +56,20 @@
  * operation is in progress, watches for a vendor error notify, and
  * synthesizes FINGERPRINT_ERROR_CANCELED shortly after a successful
  * cancel if the vendor sent none.
+ *
+ * The Silead HAL honors the cancel contract (silfp_common_cancel sends
+ * ERROR_CANCELED itself), so synthesis never fires there; its bug is
+ * the mirror image: silfp_enroll_command's enroll-end path sends a
+ * terminal enroll notice (remaining=0) when silfp_impl_enroll_end()
+ * succeeds even if the exit was caused by cancel -- i.e. after the
+ * ERROR_CANCELED already finished the framework enroll client.  If
+ * that stray notice lands after Settings has restarted enrollment
+ * (FindSensor cancels on first progress by design), it can complete
+ * the new enroll client prematurely.  The trampoline therefore also
+ * suppresses enroll/authenticate/acquired notices that arrive after
+ * a terminal error for the current operation, until the next
+ * enroll/authenticate/enumerate entry.  Both vendors get the same
+ * wrappers; a well-behaved vendor makes them no-ops.
  */
 
 #define LOG_TAG "FingerprintShim"
@@ -116,6 +130,11 @@ static volatile int g_enum_generation;
 static volatile int g_op_in_progress;
 static volatile int g_op_error_seen;
 static volatile int g_op_generation;
+/* Set when the current operation ended with a terminal error: further
+ * enroll/authenticate/acquired notices belong to a dead operation
+ * (e.g. Silead's enroll-end notice after cancel) and are swallowed
+ * until the next enroll/authenticate/enumerate entry. */
+static volatile int g_op_suppress;
 
 static void shim_notify(const fingerprint_msg_t *msg) {
     if (msg != NULL) {
@@ -127,16 +146,30 @@ static void shim_notify(const fingerprint_msg_t *msg) {
                  * duplicate below.  Record this before forwarding. */
                 g_op_error_seen = 1;
                 g_op_in_progress = 0;
+                g_op_suppress = 1;
                 break;
             case FINGERPRINT_TEMPLATE_ENROLLING:
+                /* Stray notice from a dead operation (see file header):
+                 * swallow it so it cannot complete the next client. */
+                if (g_op_suppress) {
+                    return;
+                }
                 if (msg->data.enroll.samples_remaining == 0) {
                     g_op_in_progress = 0;
                 }
                 break;
             case FINGERPRINT_AUTHENTICATED:
+                if (g_op_suppress) {
+                    return;
+                }
                 /* fid == 0 is "not recognized", the operation continues. */
                 if (msg->data.authenticated.finger.fid != 0) {
                     g_op_in_progress = 0;
+                }
+                break;
+            case FINGERPRINT_ACQUIRED:
+                if (g_op_suppress) {
+                    return;
                 }
                 break;
             case FINGERPRINT_TEMPLATE_ENUMERATING:
@@ -173,6 +206,7 @@ static void begin_operation(void) {
     g_op_generation++;
     g_op_error_seen = 0;
     g_op_in_progress = 1;
+    g_op_suppress = 0;
 }
 
 static int shim_set_notify(fingerprint_device_t *dev,
@@ -220,6 +254,9 @@ static int shim_enumerate(fingerprint_device_t *dev) {
 
     capture_service_notify();
 
+    /* A new operation: stop suppressing notices left over from a
+     * previously error-terminated enroll/authenticate operation. */
+    g_op_suppress = 0;
     g_enum_terminal_seen = 0;
     generation = ++g_enum_generation;
     ret = g_vendor_enumerate(g_vendor_dev);
@@ -248,6 +285,7 @@ static void synthesize_canceled_error(int generation) {
           "synthesizing one");
     g_op_error_seen = 1;
     g_op_in_progress = 0;
+    g_op_suppress = 1;
     g_service_notify(&msg);
 }
 
@@ -439,12 +477,12 @@ static int fingerprint_open(const hw_module_t *module, const char *id,
             ALOGW("Could not set %s=%s (non-fatal)", FP_VENDOR_PROP, vendor->name);
         }
 
-        /* The lost-callback bugs (enumerate terminal, cancel error) are
-         * Egis-specific; leave the Silead backend completely untouched
-         * on units that have it. */
-        if (strcmp(vendor->name, "egis") == 0) {
-            install_vendor_workarounds((fingerprint_device_t *)*device);
-        }
+        /* Install the callback workarounds on either backend.  Each is
+         * a no-op for a well-behaved vendor: Silead sends its terminal
+         * enumerated callback and its ERROR_CANCELED itself, so only
+         * the post-error suppression ever engages there; Egis needs
+         * the enumerated and cancel-error synthesis as well. */
+        install_vendor_workarounds((fingerprint_device_t *)*device);
 
         ALOGI("Forwarding fingerprint to %s (%s)", path, vendor->model);
 

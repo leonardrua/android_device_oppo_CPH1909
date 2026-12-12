@@ -680,12 +680,23 @@ On this hardware unit:
   `FingerprintEnrollFindSensor` cancels on first progress and waits for the
   error before launching the real enrolling activity — so enrollment hung
   on the "touch sensor" page after the first capture. The shim therefore
-  also wraps `cancel()` (Egis only): it tracks in-progress
-  enroll/authenticate operations and, if the vendor sends no error notify
-  within 250 ms of a successful cancel, synthesizes
-  `FINGERPRINT_ERROR_CANCELED`. Host-tested against stub HALs (synthesis on
-  silent cancel, no duplicate when the vendor does send the error, nothing
-  when idle or after completion); on-device confirmation pending.
+  also wraps `cancel()`: it tracks in-progress enroll/authenticate
+  operations and, if the vendor sends no error notify within 250 ms of a
+  successful cancel, synthesizes `FINGERPRINT_ERROR_CANCELED` (verified in
+  the blob: Egis `fingerprint_cancel` and its enroll-end event 1003 never
+  notify). The mirror-image Silead race — `silfp_enroll_command` sending a
+  terminal enroll notice from `enroll_end` *after* its own
+  `ERROR_CANCELED`, when cancel lands at the completion boundary — is
+  covered by the same trampoline: after a terminal error, further
+  enroll/authenticate/acquired notices for that operation are swallowed
+  until the next enroll/authenticate/enumerate, so a stray notice cannot
+  complete the restarted enroll client. Both backends get the wrappers
+  (no-ops for a well-behaved vendor). Host-tested against stub HALs
+  (synthesis on silent cancel, no duplicate when the vendor does send the
+  error, stray post-error notices swallowed, enumerate after an error
+  unaffected, nothing when idle or after completion); on-device
+  confirmation pending (the Silead path cannot be exercised on this
+  Egis unit).
 
 ### Face
 
