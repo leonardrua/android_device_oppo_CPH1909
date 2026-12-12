@@ -723,21 +723,6 @@ dump is read only by MediaTek's patched `bluetooth.default.so`, which is
 not shipped (`persist.bluetooth.a2dp_offload.disabled=true` is set for the
 prefix-less name the AOSP stack reads).
 
-### FM radio
-
-The LineageOS FM app (`FMRadio`, `com.android.fmradio`, priv-app) is
-installed from source (`packages/apps/FMRadio`). Its JNI library
-(`libfmjni`, from the app's `jni/fmr` sources — the generic path, since no
-`BOARD_HAVE_*_FM` is set) drives `/dev/fm` directly, provided by the
-built-in `fmradio` driver (`CONFIG_MTK_FMRADIO=y`, MT6631_FM; the stock
-`fmradio_drv.ko` load is disabled because the driver is built into the
-kernel). Sepolicy labels `/dev/fm` as `fm_device` with `system_app` (the
-app's shared `android.uid.system` domain) and `hal_audio_default` access,
-mirroring the stock policy. The AOSP virtual `broadcastradio@1.1` service
-also registered above does not drive the hardware and is kept only for the
-framework API. The stock MTK `FM2` app is not shipped. FM reception has
-not yet been verified on device.
-
 ### GPS / GNSS
 
 The stack is MediaTek's 8.1 stack: HIDL `vendor.mediatek.hardware.gnss@1.1`

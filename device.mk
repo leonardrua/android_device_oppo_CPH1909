@@ -130,19 +130,6 @@ PRODUCT_PACKAGES += \
     android.hardware.usb@1.0-service.basic \
     power.mt6765
 
-# FM radio: the LineageOS FMRadio app (packages/apps/FMRadio,
-# com.android.fmradio, privileged, platform-signed). Its JNI library
-# (libfmjni, built from the app's jni/fmr sources for the generic MTK/TP
-# path -- no BOARD_HAVE_*_FM is set) talks to /dev/fm, provided by the
-# built-in fmradio driver (CONFIG_MTK_FMRADIO=y, MT6631_FM; the stock
-# fmradio_drv.ko load is disabled in init.fmradio_drv.rc). The app pulls
-# in its privapp whitelist via LOCAL_REQUIRED_MODULES. Sepolicy for
-# /dev/fm (fm_device) is in sepolicy/vendor/. The stock MTK FM2 app is
-# not shipped; the AOSP broadcastradio@1.1 virtual service above stays
-# for the framework API but does not drive the hardware.
-PRODUCT_PACKAGES += \
-    FMRadio
-
 # power.mt6765 is defined in power/Android.mk. That subdirectory makefile is
 # only reachable through the all-makefiles-under() include at the end of the
 # top-level Android.mk: Soong's finder stops descending once it finds an
