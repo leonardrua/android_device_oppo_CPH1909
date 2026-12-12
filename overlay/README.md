@@ -173,9 +173,7 @@ mistaken for a stock framework default.
 | `config_num_physical_slots` | `2` | the stock vendor build.prop sets ro.telephony.sim.count=2 |
 | `rounded_corner_radius` | `82px` | all eight real 720x1520 LCM drivers in the stock a46 kernel set corner_pattern_height = corner_pattern_height_bot = 82 (the virtual panel is not a real LCM) |
 | `rounded_corner_content_padding` | `82px` | navigation_layout.xml uses it as the start/end margin; it has to clear the 82px hardware corner pattern |
-| `status_bar_padding_start` / `status_bar_padding_end` | `16dp` | the status bar does not read `rounded_corner_content_padding`; `PhoneStatusBarView.updateResources()` pads `status_bar_contents` with these two dimens only. 16dp (32px at 320dpi) reproduces the reference screenshot's measured ink margins (clock at x=35, battery percent ending at x=685 of 720) once the clock's font bearing is added; at the digit tops the 82px corner arc reaches only ~28px from the edge, so the ink clears it |
-| `status_bar_clock_starting_padding` / `status_bar_left_clock_starting_padding` | `0dp` | `Clock.onDensityOrFontScaleChanged()` replaces the clock's XML padding-start with `status_bar_clock_starting_padding` (7dp default) on density/font-scale changes; pinning both to 0 keeps the 16dp status bar padding the whole clock inset on either path |
-| `system_icons_keyguard_padding_end` | `16dp` | the lockscreen bar does not read `status_bar_padding_end`; its 4dp default (8px) would put the battery percent inside the 82px corner, so it gets the same 16dp inset as the home-screen bar |
+| `system_icons_keyguard_padding_end` | `16dp` | the lockscreen bar does not read `status_bar_padding_end`; its 4dp default (8px) inside the 80px keyguard header puts the battery inside the 82px corner (the arc reaches ~18px from the edge at glyph-top height), so it gets a 16dp inset. The home-screen bar needs no override: with the LOS 8dp defaults plus the clock's 7dp starting padding, the Dec 12 fp-enroll screencap measures clock ink at x=34 and the battery 32px from the right edge, clear of the arc (~28px reach at digit-top height) |
 
 ## Power profile
 
