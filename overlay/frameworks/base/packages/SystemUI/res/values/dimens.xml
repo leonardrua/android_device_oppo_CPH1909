@@ -13,22 +13,27 @@
      status_bar_clock_starting_padding (7dp, left alone here) to the
      clock on density/font-scale changes.
 
-     Calibration from the Dec 12 fp-enroll screencap (LOS 8dp defaults,
-     no override): clock ink at x=34, battery icon margin 32px. That
-     is only ~2-6px clear of the physical corner: the 82px arc reaches
-     ~32px from the edge at the topmost glyph rows (y~17) and ~28px at
-     digit tops (y~20), which is what the angled Dec 12 photo shows
-     crowding the corner. Both sides use the same 16dp for a real
-     clearance without the 35px overshoot of the earlier 26dp attempt:
+     Calibration from the Dec 12 build at the LOS 8dp defaults (no
+     override), measured on both screencaps of the home-screen bar:
+     fp-enroll (percent off) clock ink x=34, battery margin 32px;
+     home screen (percent on) clock ink x=33, percent margin 33px.
+     Both right-side margins sit ~16px past the 8dp padding in either
+     battery mode, i.e. a mode-independent ~16px inset after the last
+     element. At glyph-top height that leaves only ~2-6px clearance:
+     the 82px arc reaches ~32px from the edge at the topmost glyph
+     rows (y~17) and ~28px at digit tops (y~20), which is what the
+     angled Dec 12 photo shows crowding the corner.
+
+     Both sides use the same 16dp for a real clearance without the
+     35px overshoot of the earlier 26dp attempt:
 
        start 16dp: text at 16+7=23dp=46px, clock ink flag ~50px
-       end   16dp: battery icon margin ~48px with percent off
-                   (enroll mode: 32px default margin + 16px added),
-                   percent-text margin ~34px with percent on
+       end   16dp: 32px -> ~48px battery margin (percent off),
+                   33px -> ~49px percent margin (percent on)
 
-     The differing internal constants (clock starting padding and
-     bearing on the left, battery internals on the right) roughly
-     cancel, so equal paddings give near-equal ink margins.
+     The left internal constant (clock starting padding + bearing,
+     ~18px) roughly cancels the right one (~16px + bearing), so equal
+     paddings give near-equal ink margins in both battery modes.
 
      The lockscreen bar ignores status_bar_padding_end and uses
      system_icons_keyguard_padding_end (4dp = 8px default) inside an
