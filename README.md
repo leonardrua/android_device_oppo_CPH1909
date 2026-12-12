@@ -446,9 +446,10 @@ overrides).
   tether regexes, Bluetooth HFP/power, multi-user, `config_num_physical_slots=2`,
   and the documented `config_supportDoubleTapWake=true` capacity override.
 * `values/dimens.xml` and SystemUI `values/dimens.xml` — status bar height for
-  the 55 px notch, the 82 px corner radius, and a 26 dp status bar side
-  padding so the clock and system icons clear those corners (the status bar
-  does not read `rounded_corner_content_padding`).
+  the 55 px notch, the 82 px corner radius, and a 16 dp status bar side
+  padding (clock starting padding pinned to 0) so the clock and system icons
+  clear those corners at the reference screenshot's ~35 px ink margin (the
+  status bar does not read `rounded_corner_content_padding`).
 * `xml/power_profile.xml` — stock energy model with 8.1 CPU keys mapped to
   Android 10 names.
 

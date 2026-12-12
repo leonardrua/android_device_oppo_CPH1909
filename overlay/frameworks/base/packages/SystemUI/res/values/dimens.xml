@@ -9,16 +9,28 @@
 
      The status bar does not read rounded_corner_content_padding.
      PhoneStatusBarView.updateResources() pads status_bar_contents with
-     status_bar_padding_start/end only, and the lineage-17.1 default of
-     8dp (16px at 320dpi) leaves the clock and the system icons inside
-     the 82px corner pattern. 26dp (52px) puts the first and last glyph
-     past the corner: the quarter-circle of radius 82px is only ~22px
-     wide at the 28dp status bar's vertical centre, and the same inset
-     still holds with the 5dp of burn-in shift the keyguard applies.
+     status_bar_padding_start/end only. 16dp (32px at 320dpi) reproduces
+     the reference screenshot's measured ink margins (clock flag at
+     x=35, battery percent ending at x=685 of 720): the clock's own
+     starting padding is pinned to 0 below, so the glyphs sit a few px
+     past the padding from their font bearings. At the digit tops
+     (y~20px) the 82px corner arc reaches only ~28px from the edge, so
+     the ink clears it; the lockscreen bar gets the same end inset via
+     system_icons_keyguard_padding_end (its 4dp default would put the
+     battery inside the corner).
 -->
 <resources>
     <dimen name="rounded_corner_content_padding">82px</dimen>
 
-    <dimen name="status_bar_padding_start">26dp</dimen>
-    <dimen name="status_bar_padding_end">26dp</dimen>
+    <dimen name="status_bar_padding_start">16dp</dimen>
+    <dimen name="status_bar_padding_end">16dp</dimen>
+
+    <!-- Clock.java replaces the clock's XML padding-start with
+         status_bar_clock_starting_padding (7dp default) whenever the
+         density/font scale changes; pin both to 0 so the 16dp above is
+         the whole inset on either path. -->
+    <dimen name="status_bar_clock_starting_padding">0dp</dimen>
+    <dimen name="status_bar_left_clock_starting_padding">0dp</dimen>
+
+    <dimen name="system_icons_keyguard_padding_end">16dp</dimen>
 </resources>
