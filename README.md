@@ -731,10 +731,9 @@ installed from source (`packages/apps/FMRadio`). Its JNI library
 `BOARD_HAVE_*_FM` is set) drives `/dev/fm` directly, provided by the
 built-in `fmradio` driver (`CONFIG_MTK_FMRADIO=y`, MT6631_FM; the stock
 `fmradio_drv.ko` load is disabled because the driver is built into the
-kernel). The imported MediaTek sepolicy already declares `fm_device` and
-labels `/dev/fm`; this tree adds the missing `system_app` (the app's shared
-`android.uid.system` domain) and `hal_audio_default` grants on it. The AOSP
-virtual `broadcastradio@1.1` service
+kernel). Sepolicy labels `/dev/fm` as `fm_device` with `system_app` (the
+app's shared `android.uid.system` domain) and `hal_audio_default` access,
+mirroring the stock policy. The AOSP virtual `broadcastradio@1.1` service
 also registered above does not drive the hardware and is kept only for the
 framework API. The stock MTK `FM2` app is not shipped. FM reception has
 not yet been verified on device.
