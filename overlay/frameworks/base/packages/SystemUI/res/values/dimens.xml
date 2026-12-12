@@ -18,14 +18,17 @@
      is only ~2-6px clear of the physical corner: the 82px arc reaches
      ~32px from the edge at the topmost glyph rows (y~17) and ~28px at
      digit tops (y~20), which is what the angled Dec 12 photo shows
-     crowding the corner. The values below add ~8-16px over the
-     defaults for a real clearance without the 35px overshoot of the
-     earlier 26dp attempt:
+     crowding the corner. Both sides use the same 16dp for a real
+     clearance without the 35px overshoot of the earlier 26dp attempt:
 
-       start 12dp: text at 12+7=19dp=38px, clock ink flag ~42px
+       start 16dp: text at 16+7=23dp=46px, clock ink flag ~50px
        end   16dp: battery icon margin ~48px with percent off
                    (enroll mode: 32px default margin + 16px added),
                    percent-text margin ~34px with percent on
+
+     The differing internal constants (clock starting padding and
+     bearing on the left, battery internals on the right) roughly
+     cancel, so equal paddings give near-equal ink margins.
 
      The lockscreen bar ignores status_bar_padding_end and uses
      system_icons_keyguard_padding_end (4dp = 8px default) inside an
@@ -35,7 +38,7 @@
 <resources>
     <dimen name="rounded_corner_content_padding">82px</dimen>
 
-    <dimen name="status_bar_padding_start">12dp</dimen>
+    <dimen name="status_bar_padding_start">16dp</dimen>
     <dimen name="status_bar_padding_end">16dp</dimen>
 
     <dimen name="system_icons_keyguard_padding_end">16dp</dimen>
