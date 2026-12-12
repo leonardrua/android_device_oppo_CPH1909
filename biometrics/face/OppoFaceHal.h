@@ -39,10 +39,12 @@
  * interface libraries it DT_NEEDEDs are available -- android.frameworks.
  * faceservice@1.0.so is shipped into /vendor/lib{,64} (LineageOS 17.1 does not
  * build that ColorOS-specific interface), and vendor.oppo.hardware.biometrics.
- * face@1.0.so is built from source here. initialize() uses
- * getService("default") (getStub=false) because the backend is binderized;
- * passing true there requests an in-process passthrough stub that does not
- * exist and silently returns null. The forwarding is reverse-engineered and
+ * face@1.0.so is built from source here. The backend is acquired lazily
+ * with tryGetService("default") (non-blocking, getStub=false) because it
+ * is binderized; passing getStub=true would request an in-process
+ * passthrough stub that does not exist and silently return null, and the
+ * blocking getService() must not gate registration (see initialize()).
+ * The forwarding is reverse-engineered and
  * UNVERIFIED; no device logs confirm face unlock works.
  *
  * The vendor method mapping is reverse-engineered and UNVERIFIED (the vendor
@@ -58,6 +60,8 @@
 
 #include <android/hardware/biometrics/face/1.0/IBiometricsFace.h>
 #include <android/hardware/biometrics/face/1.0/IBiometricsFaceClientCallback.h>
+
+#include <mutex>
 
 /* Reconstructed OPPO vendor interface; see
  * interfaces/vendor/hardware/biometrics/face/1.0/. */
@@ -88,9 +92,12 @@ class OppoFaceHal {
     OppoFaceHal();
     ~OppoFaceHal();
 
-    /* Connects to the vendor service (blocking getService with retry, since
-     * the backend is class late_start). Returns false only if the backend never
-     * registers, in which case operations report OPERATION_NOT_SUPPORTED. */
+    /* Makes one non-blocking attempt to connect to the vendor service.
+     * Returns false if it is not registered yet; operations retry lazily
+     * via ensureBackend(), so registration of the AOSP interface never
+     * waits on the backend (a blocking getService here wedged the
+     * restarted service in its constructor on 2026-12-12 after the
+     * backend died, and it never registered at all). */
     bool initialize();
 
     /* AOSP setCallback()             -> vendor setNotify() */
@@ -137,9 +144,26 @@ class OppoFaceHal {
     Status resetLockout(const hidl_vec<uint8_t>& hat);
 
   private:
-    /* Connection to the stock vendor face service. Null only if initialize()
-     * could not find the backend (getService retries until it registers). */
+    /* Returns the cached backend proxy, making one non-blocking
+     * tryGetService attempt if none is cached. Null if unavailable. */
+    sp<vface::IBiometricsFace> ensureBackend();
+
+    /* Drops the cached backend if it is still `backend` (called after a
+     * transport failure so the next operation re-acquires a live proxy
+     * instead of talking to the dead one forever). */
+    void dropBackend(const sp<vface::IBiometricsFace>& backend);
+
+    /* Guards mBackend acquisition/dropping. */
+    std::mutex mBackendMutex;
+
+    /* Connection to the stock vendor face service. Null until
+     * ensureBackend() first succeeds; cleared on transport failure. */
     sp<vface::IBiometricsFace> mBackend;
+
+    /* Vendor device id from the last successful setNotify(); used when
+     * synthesizing callbacks the vendor failed to send (cancel error,
+     * empty enumerate). */
+    uint64_t mDeviceId = 0;
 
     /* Adapter that relays the vendor IBiometricsFaceClientCallback to the AOSP
      * callback registered through setNotify(). */

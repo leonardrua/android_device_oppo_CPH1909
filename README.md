@@ -715,6 +715,28 @@ operations (`getFeature`, `setFeature`, `userActivity`, `resetLockout`)
 deliberately return `OPERATION_NOT_SUPPORTED`. Per-method confidence notes
 are in `biometrics/face/OppoFaceHal.h`.
 
+Captured on device 2026-12-12 (`BUG-REPORT.md` in the capture set): face
+enrollment never progressed because the framework's cleanup enumerate
+client wedged from boot, and tearing enrollment down then **aborted the
+shim** — `OppoFaceHal::cancel()` discarded its HIDL `Return<>`s with
+`(void)`, and libhidlbase kills unchecked transport failures (backend
+already dead → `DEAD_OBJECT` → SIGABRT). The restart then blocked forever
+in the constructor's blocking `getService()` before ever registering, and
+neither face service had an `interface` directive (backend also
+`oneshot`), so hwservicemanager's on-demand starts were rejected all boot.
+Fixes now in tree: every vendor `Return<>` is checked (transport failure
+drops the cached backend instead of aborting); `cancel()` synthesizes
+`onError(CANCELED)` when the backend is unreachable so the framework
+client finishes; backend acquisition is lazy/non-blocking
+(`tryGetService`, retried per operation) so registration never waits on
+it; `enumerate()` arms a 500 ms watchdog that synthesizes an empty
+`onEnumerate` if the vendor never calls back (its `get()`→`onEnumerate`
+mapping is unverified); both face rc files declare their `interface`
+fqnames and `face_hal` is no longer `oneshot`. Why the backend died
+during that boot is still unknown (boot logs rotated out) — if it exits
+at startup on a clean boot, face will still not enroll until that is
+understood. On-device confirmation pending.
+
 ## Connectivity
 
 ### Wi-Fi

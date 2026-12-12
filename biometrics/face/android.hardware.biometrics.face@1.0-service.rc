@@ -6,6 +6,7 @@
 # face@1.0 service, enabled in init) is binderized and looked up with
 # getService("default") (getStub=false).
 service face_hal_default /vendor/bin/hw/android.hardware.biometrics.face@1.0-service
+    interface android.hardware.biometrics.face@1.0::IBiometricsFace default
     class hal
     user system
     group system

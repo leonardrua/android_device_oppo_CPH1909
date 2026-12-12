@@ -7,7 +7,9 @@
  *
  * Each AOSP operation is forwarded to OppoFaceHal, the single boundary that
  * owns the forwarding to the OPPO vendor face backend. That backend is enabled
- * (class late_start); OppoFaceHal connects to it with a blocking getService.
+ * (class late_start); OppoFaceHal connects to it lazily with a non-blocking
+ * tryGetService, so this constructor (and therefore registration) never
+ * waits on the backend being up.
  */
 
 #define LOG_TAG "android.hardware.biometrics.face@1.0-service"

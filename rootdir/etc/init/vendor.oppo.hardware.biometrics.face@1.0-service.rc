@@ -11,9 +11,15 @@
 #   - vendor.oppo.hardware.biometrics.face@1.0.so is built from source here.
 # The ColorOS IFaceHalService handshake it calls is best-effort on stock; if
 # the framework service is absent the backend still registers its own HAL.
+# The interface directive lets hwservicemanager start this service on
+# demand (ctl.interface_start); without it, once the backend exits it can
+# never be revived (observed on device 2026-12-12: init rejected every
+# on-demand start for both face fqnames and face stayed dead all boot).
+# Not oneshot for the same reason: init supervises/restarts it like other
+# HALs instead of leaving a dead backend until reboot.
 service face_hal /vendor/bin/hw/vendor.oppo.hardware.biometrics.face@1.0-service
     override
+    interface vendor.oppo.hardware.biometrics.face@1.0::IBiometricsFace default
     class late_start
     user system
     group system input
-    oneshot
