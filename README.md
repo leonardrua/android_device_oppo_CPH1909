@@ -144,7 +144,6 @@ is historical: there is no `0003` in the current set.)
 | `0005-camera2-bottom-bar-zero-measure` | `packages/apps/Camera2` | fix `BottomBar.onMeasure()` crash on 0-sized spec |
 | `0006-init-mtk-bootmode` | `system/core` | derive `ro.bootmode` from MTK sysfs for offline charging |
 | `0007-wifi-init-iface-before-supplicant` | `frameworks/opt/net/wifi` | restore O/O-MR1 supplicant start order |
-| `0008-fmradio-libfmjni-unused-warnings` | `packages/apps/FMRadio` | silence unused-parameter/variable warnings in the legacy MTK JNI (`-Werror` build failure) |
 
 ### CI workflows
 
