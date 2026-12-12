@@ -78,6 +78,7 @@ TARGET_KERNEL_CONFIG := a46_defconfig
 TARGET_KERNEL_CLANG_COMPILE := false
 TARGET_KERNEL_CROSS_COMPILE_PREFIX := .../gcc-linaro-6.3.1-2017.05/bin/aarch64-linux-gnu-
 TARGET_KERNEL_ADDITIONAL_FLAGS += ODM_WT_EDIT=yes
+TARGET_KERNEL_ADDITIONAL_FLAGS += VENDOR_EDIT=1
 ```
 
 `TARGET_PREBUILT_KERNEL` is deliberately never set: LineageOS clears
@@ -459,8 +460,12 @@ source-built `android.hardware.light@2.0-service.CPH1909` (`light/`). The only
 registered LED on this device is `lcd-backlight` (TDDI brightness); there is
 no notification LED and no button backlight, so the HAL advertises
 **BACKLIGHT only** and returns `LIGHT_NOT_SUPPORTED` for the rest.
-`max_brightness` defaults to 255. The camera flash LED is driven by the
-kernel `flashlights-oppo` driver (`/dev/flashlight`), not this HAL.
+With `VENDOR_EDIT=1` (see *Building > Kernel*), the kernel's `LED_FULL` is
+2047 and led-class defaults `max_brightness` to it, so the HAL scales the
+AOSP 0..255 range to the sysfs maximum read at runtime (2047); without the
+flag the panel capped at 255/2047 and looked much dimmer than stock. The
+camera flash LED is driven by the kernel `flashlights-oppo` driver
+(`/dev/flashlight`), not this HAL.
 
 ### Input key layouts
 

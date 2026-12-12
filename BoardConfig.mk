@@ -65,6 +65,12 @@ TARGET_KERNEL_CONFIG := a46_defconfig
 TARGET_KERNEL_CLANG_COMPILE := false
 TARGET_KERNEL_CROSS_COMPILE_PREFIX := $(abspath .)/prebuilts/gcc/linux-x86/aarch64/gcc-linaro-6.3.1-2017.05/bin/aarch64-linux-gnu-
 TARGET_KERNEL_ADDITIONAL_FLAGS += ODM_WT_EDIT=yes
+# Stock build.sh also exports VENDOR_EDIT=1. Without it the kernel builds
+# with LED_FULL=255 (include/linux/leds.h non-VENDOR_EDIT branch), capping
+# lcd-backlight at 255 of the panel's 2047 range -- noticeably dimmer than
+# stock. With it, LED_FULL=2047 as on stock. (No CRC-relevant branches in
+# module.h/xgf headers, so shipped modules keep their modversions CRCs.)
+TARGET_KERNEL_ADDITIONAL_FLAGS += VENDOR_EDIT=1
 
 # Values decoded from the stock legacy boot image (header v0).
 BOARD_KERNEL_BASE := 0x40078000

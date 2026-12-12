@@ -26,8 +26,11 @@
  *     so there is NO notification LED and NO button backlight (the A5s uses
  *     on-screen navigation keys).
  *   - The MTK LED class does not set max_brightness, so led-class.c defaults it
- *     to LED_FULL (255). Hence /sys/class/leds/lcd-backlight/brightness is 0..255
- *     (lotus uses 2047 for its own panel; that does not apply here).
+ *     to LED_FULL. With VENDOR_EDIT (set in BoardConfig.mk, as in the stock
+ *     kernel build.sh) LED_FULL is 2047 (include/linux/leds.h), so
+ *     /sys/class/leds/lcd-backlight/brightness is 0..2047 and this HAL scales
+ *     the AOSP 0..255 range to the sysfs max read at runtime. Hardcoding 255
+ *     here capped the panel at ~1/8 of its range (dimmer than stock).
  *
  * Therefore this HAL advertises and handles BACKLIGHT only. Notification /
  * battery / attention lights are reported as LIGHT_NOT_SUPPORTED rather than
@@ -45,8 +48,8 @@
 #define LCD_LED         "/sys/class/leds/lcd-backlight/"
 #define BRIGHTNESS      "brightness"
 
-/* MTK LED class defaults max_brightness to LED_FULL (255). */
-#define MAX_LCD_BRIGHTNESS    255
+/* Fallback if the sysfs max_brightness node cannot be read. */
+#define DEFAULT_MAX_LCD_BRIGHTNESS    255
 
 namespace {
 /*
@@ -100,8 +103,29 @@ static inline uint32_t getScaledBrightness(const LightState& state, uint32_t max
     return scaleBrightness(getBrightness(state), maxBrightness);
 }
 
+/*
+ * Actual lcd-backlight range.  With VENDOR_EDIT the kernel's LED_FULL is
+ * 2047 and led-class defaults max_brightness to it; without, it is 255.
+ * Read it from sysfs once and scale the AOSP 0..255 range to it, so the
+ * panel reaches full brightness on either kernel configuration.
+ */
+static uint32_t getMaxBrightness() {
+    static uint32_t maxBrightness = 0;
+
+    if (maxBrightness == 0) {
+        std::ifstream file(LCD_LED "max_brightness");
+        uint32_t value = DEFAULT_MAX_LCD_BRIGHTNESS;
+        if (file.is_open()) {
+            file >> value;
+        }
+        maxBrightness = value ? value : DEFAULT_MAX_LCD_BRIGHTNESS;
+        ALOGI("lcd-backlight max_brightness = %u", maxBrightness);
+    }
+    return maxBrightness;
+}
+
 static void handleBacklight(const LightState& state) {
-    uint32_t brightness = getScaledBrightness(state, MAX_LCD_BRIGHTNESS);
+    uint32_t brightness = getScaledBrightness(state, getMaxBrightness());
     set(LCD_LED BRIGHTNESS, brightness);
 }
 
