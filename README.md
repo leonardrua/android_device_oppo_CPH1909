@@ -660,7 +660,7 @@ On this hardware unit:
   `open()` returns `-ENODEV` after deinit; the shim falls back to Egis.
   The Silead blob itself is healthy: `libsl_fp_impl`'s enumerate always sends
   the terminal AOSP callback, including for an empty gallery.
-* The Egis ET520 responds (TEE init/calibration succeeds, sensor type 19,
+* The Egis ET512 responds (TEE init/calibration succeeds, sensor type 20,
   real frames) and `pre_enroll` works, but enrollment wedged in the framework:
   `BiometricServiceBase`'s template-cleanup enumerate client never finished
   (`Internal cleanup in progress`), so `fingerprint_enroll()` was never
@@ -670,9 +670,22 @@ On this hardware unit:
 * The shim wraps `enumerate()`/`set_notify()` **for the Egis backend only**:
   it trampolines notify callbacks and, if no terminal enumerated callback
   arrives within 500 ms after the vendor `enumerate()` returns, synthesizes
-  one (`fid=0, remaining=0`) so the cleanup client can finish. This is
-  host-tested against stub HALs but still needs on-device confirmation.
-  `dumpsys fingerprint` counters were all 0 in the captured logs.
+  one (`fid=0, remaining=0`) so the cleanup client can finish. Confirmed on
+  device 2026-12-12: enrollment starts immediately instead of wedging behind
+  the cleanup client.
+* The Egis HAL also breaks the other half of the legacy callback contract:
+  `cancel()` must be followed by a `FINGERPRINT_ERROR_CANCELED` notify, but
+  its cancel just stops the enroll task silently. The framework's enroll
+  client only finishes on that error, and Settings'
+  `FingerprintEnrollFindSensor` cancels on first progress and waits for the
+  error before launching the real enrolling activity — so enrollment hung
+  on the "touch sensor" page after the first capture. The shim therefore
+  also wraps `cancel()` (Egis only): it tracks in-progress
+  enroll/authenticate operations and, if the vendor sends no error notify
+  within 250 ms of a successful cancel, synthesizes
+  `FINGERPRINT_ERROR_CANCELED`. Host-tested against stub HALs (synthesis on
+  silent cancel, no duplicate when the vendor does send the error, nothing
+  when idle or after completion); on-device confirmation pending.
 
 ### Face
 
