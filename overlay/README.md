@@ -173,7 +173,9 @@ mistaken for a stock framework default.
 | `config_num_physical_slots` | `2` | the stock vendor build.prop sets ro.telephony.sim.count=2 |
 | `rounded_corner_radius` | `82px` | all eight real 720x1520 LCM drivers in the stock a46 kernel set corner_pattern_height = corner_pattern_height_bot = 82 (the virtual panel is not a real LCM) |
 | `rounded_corner_content_padding` | `82px` | navigation_layout.xml uses it as the start/end margin; it has to clear the 82px hardware corner pattern |
-| `system_icons_keyguard_padding_end` | `16dp` | the lockscreen bar does not read `status_bar_padding_end`; its 4dp default (8px) inside the 80px keyguard header puts the battery inside the 82px corner (the arc reaches ~18px from the edge at glyph-top height), so it gets a 16dp inset. The home-screen bar needs no override: with the LOS 8dp defaults plus the clock's 7dp starting padding, the Dec 12 fp-enroll screencap measures clock ink at x=34 and the battery 32px from the right edge, clear of the arc (~28px reach at digit-top height) |
+| `status_bar_padding_start` | `12dp` | calibrated against the Dec 12 fp-enroll screencap (LOS 8dp default + the clock's 7dp starting padding measured clock ink at x=34, only ~2–6px clear of the 82px corner arc at glyph-top height, as the angled Dec 12 photo shows). 12dp puts the text start at 38px and the ink flag at ~42px |
+| `status_bar_padding_end` | `16dp` | same calibration: the enroll screencap measures a 32px battery-icon margin at the 8dp default. 16dp gives ~48px with percent off and ~34px for the percent text with percent on, clear of the arc in both modes |
+| `system_icons_keyguard_padding_end` | `16dp` | the lockscreen bar does not read `status_bar_padding_end`; its 4dp default (8px) inside the 80px keyguard header puts the battery inside the 82px corner (the arc reaches ~18px from the edge at glyph-top height), so it gets a 16dp inset |
 
 ## Power profile
 

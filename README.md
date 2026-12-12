@@ -446,11 +446,11 @@ overrides).
   tether regexes, Bluetooth HFP/power, multi-user, `config_num_physical_slots=2`,
   and the documented `config_supportDoubleTapWake=true` capacity override.
 * `values/dimens.xml` and SystemUI `values/dimens.xml` — status bar height for
-  the 55 px notch and the 82 px corner radius. The home-screen status bar
-  keeps the LOS defaults, which the fp-enroll screencap measures at 34 px
-  clock ink / 32 px battery margin — clear of the corner arc; only the
-  lockscreen bar's end padding is raised to 16 dp (the status bar does not
-  read `rounded_corner_content_padding`).
+  the 55 px notch and the 82 px corner radius, plus status-bar side padding
+  calibrated against the fp-enroll screencap (12 dp start / 16 dp end, clock
+  ink ~42 px from the edge instead of the LOS defaults' 34 px, which sits
+  only a few px clear of the corner arc; the status bar does not read
+  `rounded_corner_content_padding`).
 * `xml/power_profile.xml` — stock energy model with 8.1 CPU keys mapped to
   Android 10 names.
 

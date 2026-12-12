@@ -9,24 +9,34 @@
 
      The status bar does not read rounded_corner_content_padding.
      PhoneStatusBarView.updateResources() pads status_bar_contents with
-     status_bar_padding_start/end only (8dp defaults), and Clock.java
-     adds status_bar_clock_starting_padding (7dp) to the clock on
-     density/font-scale changes. Measured on the Dec 12 fp-enroll
-     screencap (the build with those defaults): clock ink starts at
-     x=34 and the battery icon ends 32px from the right edge. At the
-     digit tops (y~20px) the 82px corner arc reaches only ~28px from
-     the edge, so that ink already clears the corner; no home-screen
-     padding override is needed (or wanted: 16dp/26dp overshoot the
-     reference by 16-35px).
+     status_bar_padding_start/end only, and Clock.java adds
+     status_bar_clock_starting_padding (7dp, left alone here) to the
+     clock on density/font-scale changes.
 
-     The lockscreen bar is different: it ignores
-     status_bar_padding_end and uses system_icons_keyguard_padding_end
-     (4dp = 8px default) inside an 80px tall header, where the arc
-     reaches ~18px from the edge at glyph-top height. 16dp keeps the
-     keyguard battery clear of the corner.
+     Calibration from the Dec 12 fp-enroll screencap (LOS 8dp defaults,
+     no override): clock ink at x=34, battery icon margin 32px. That
+     is only ~2-6px clear of the physical corner: the 82px arc reaches
+     ~32px from the edge at the topmost glyph rows (y~17) and ~28px at
+     digit tops (y~20), which is what the angled Dec 12 photo shows
+     crowding the corner. The values below add ~8-16px over the
+     defaults for a real clearance without the 35px overshoot of the
+     earlier 26dp attempt:
+
+       start 12dp: text at 12+7=19dp=38px, clock ink flag ~42px
+       end   16dp: battery icon margin ~48px with percent off
+                   (enroll mode: 32px default margin + 16px added),
+                   percent-text margin ~34px with percent on
+
+     The lockscreen bar ignores status_bar_padding_end and uses
+     system_icons_keyguard_padding_end (4dp = 8px default) inside an
+     80px tall header, where the arc reaches ~18px from the edge at
+     glyph-top height; 16dp keeps the keyguard battery clear.
 -->
 <resources>
     <dimen name="rounded_corner_content_padding">82px</dimen>
+
+    <dimen name="status_bar_padding_start">12dp</dimen>
+    <dimen name="status_bar_padding_end">16dp</dimen>
 
     <dimen name="system_icons_keyguard_padding_end">16dp</dimen>
 </resources>
