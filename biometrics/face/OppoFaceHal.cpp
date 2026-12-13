@@ -593,14 +593,27 @@ Status OppoFaceHal::enumerate() {
         return Status::OPERATION_NOT_SUPPORTED;
     }
     /* The vendor has no explicit enumerate(); get(gid) is presumed to trigger
-     * the onEnumerate() callback. Unverified: on device (2026-12-12) no
-     * callback ever arrived and the framework's cleanup enumerate client
-     * wedged from boot ("Internal cleanup in progress" at every enroll
-     * attempt). Arm the watchdog before the call so a synchronous vendor
-     * callback is still observed. */
+     * the onEnumerate() callback. On device the callback either never
+     * arrives or arrives synchronously from inside get() (twoway callback
+     * into this process), which wedges the framework's cleanup enumerate
+     * client ("Internal cleanup in progress" at every enroll attempt).
+     * Arm the watchdog BEFORE calling get(): arming it afterwards meant a
+     * get() that blocks on the callback (single-threaded pool deadlock)
+     * never even started the watchdog. */
     int32_t generation = 0;
+    bool watchdogArmed = false;
     if (mCallback != nullptr) {
         generation = mCallback->noteEnumerateCall();
+        auto* ctx = new EnumerateWatchdogContext{mCallback, generation, mDeviceId,
+                                                 static_cast<uint32_t>(mUserId)};
+        pthread_t thread;
+        if (pthread_create(&thread, nullptr, enumerateWatchdog, ctx) == 0) {
+            pthread_detach(thread);
+            watchdogArmed = true;
+        } else {
+            ALOGW("enumerate: could not start watchdog thread (%s)", strerror(errno));
+            delete ctx;
+        }
     }
     Return<vface::RequestStatus> ret = backend->get(static_cast<uint32_t>(mUserId));
     if (!transportOk(ret, "enumerate")) {
@@ -608,20 +621,9 @@ Status OppoFaceHal::enumerate() {
         return Status::INTERNAL_ERROR;
     }
     Status status = toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
-    if (status == Status::OK && mCallback != nullptr) {
-        auto* ctx = new EnumerateWatchdogContext{mCallback, generation, mDeviceId,
-                                                 static_cast<uint32_t>(mUserId)};
-        pthread_t thread;
-        if (pthread_create(&thread, nullptr, enumerateWatchdog, ctx) == 0) {
-            pthread_detach(thread);
-        } else {
-            ALOGW("enumerate: could not start watchdog thread (%s)", strerror(errno));
-            delete ctx;
-            if (mCallback->enumeratePending(generation)) {
-                mCallback->synthesizeEmptyEnumerate(mDeviceId,
-                                                    static_cast<uint32_t>(mUserId));
-            }
-        }
+    if (status == Status::OK && mCallback != nullptr && !watchdogArmed &&
+        mCallback->enumeratePending(generation)) {
+        mCallback->synthesizeEmptyEnumerate(mDeviceId, static_cast<uint32_t>(mUserId));
     }
     return status;
 }

@@ -741,6 +741,27 @@ during that boot is still unknown (boot logs rotated out) — if it exits
 at startup on a clean boot, face will still not enroll until that is
 understood. On-device confirmation pending.
 
+Dec 13 debug session (face_unlock_bug_report_v2) stacked three more
+causes behind that wedge: (1) the reconstructed vendor callback
+interface is twoway while the wrapper ran a 1-thread RPC pool, so a
+synchronous vendor callback during `get()` deadlocks against the
+wrapper call waiting for its reply — and the enumerate watchdog only
+armed after `get()` returned, so it never fired; the pool is now 4
+threads and the watchdog arms before `get()` (declaring the callbacks
+`oneway` is still pending verification of the stock BpHw flags).
+(2) `face_hidl::on_error` dereferences the ColorOS `IFaceHalService`
+pointer (`*(ctx+8)`) unchecked — NULL on LineageOS — so the first
+enroll error SIGSEGV'd the vendor (tombstone `do_enroll ->
+on_error+56`); `tools/patch-face-onerror-null.py` inserts a 2-byte
+Thumb null-check at `on_error+0x38` (md5 `8d3469f4…` → `b8a96aff…`),
+applied by `extract-files.sh`. (3) Remaining blocker: SenseTime's
+hardcoded OpenCL binaries are rejected by this ROM's libPVROCL
+(`IMGSRV: Invalid Binary`, `BCL_OCL_ERROR 254`) and
+`libstfaceunlockocl.so` `exit()`s instead of returning an error, so
+the vendor dies cleanly (no tombstone) at engine init. Enrollment
+cannot complete until SenseTime ships libs matched to this
+kernel/userspace GPU pair or a CPU/NEON build exists.
+
 ## Connectivity
 
 ### Wi-Fi
