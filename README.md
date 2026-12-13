@@ -144,6 +144,8 @@ is historical: there is no `0003` in the current set.)
 | `0005-camera2-bottom-bar-zero-measure` | `packages/apps/Camera2` | fix `BottomBar.onMeasure()` crash on 0-sized spec |
 | `0006-init-mtk-bootmode` | `system/core` | derive `ro.bootmode` from MTK sysfs for offline charging |
 | `0007-wifi-init-iface-before-supplicant` | `frameworks/opt/net/wifi` | restore O/O-MR1 supplicant start order |
+| `0008-proxycontroller-empty-modem-id` | `frameworks/opt/telephony` | MTK RIL reports empty logicalModemIds; don't fail every radio-capability transaction as a duplicate (voice/SMS wedge + retry storm) |
+| `0009-wpa-supplicant-build-hostapd-only` | `external/wpa_supplicant_8` | build the AOSP hostapd HIDL service without replacing the stock supplicant |
 
 ### CI workflows
 

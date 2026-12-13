@@ -1,0 +1,43 @@
+From: leonardrua <101442512+leonardrua@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 21:45:00 +0800
+Subject: [PATCH] Build hostapd HIDL service without replacing supplicant
+
+This device keeps the stock vendor wpa_supplicant binary (the source
+supplicant cannot link here without lib_driver_cmd_mt66xx; see
+BoardConfig.mk), so WPA_SUPPLICANT_VERSION stays unset -- which also
+skips hostapd/Android.mk and with it the AOSP hostapd HIDL service.
+The framework then finds no android.hardware.wifi.hostapd@1.0 entry
+and SoftAP can never start (the stock daemon binary only registers
+the vendor.mediatek fqname, which AOSP WifiNative never looks up).
+
+Include hostapd/Android.mk whenever BOARD_HOSTAPD_DRIVER is set,
+independently of WPA_SUPPLICANT_VERSION. Include order is preserved
+(hostapd first, as before); when both conditions hold the result is
+identical to the old combined include.
+
+---
+ Android.mk | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/Android.mk b/Android.mk
+--- a/Android.mk
++++ b/Android.mk
+@@ -1,10 +1,16 @@
+ LOCAL_PATH:= $(call my-dir)
+ 
++ifneq ($(BOARD_HOSTAPD_DRIVER),)
++# Build the hostapd HIDL service even when the supplicant itself stays
++# the stock vendor binary (WPA_SUPPLICANT_VERSION unset). Included
++# first, as before: the order of the 2 Android.mks matters (below).
++include $(LOCAL_PATH)/hostapd/Android.mk
++endif
++
+ ifneq ($(filter VER_0_8_X VER_2_1_DEVEL,$(WPA_SUPPLICANT_VERSION)),)
+ # The order of the 2 Android.mks does matter!
+ # TODO: Clean up the Android.mks, reset all the temporary variables at the
+ # end of each Android.mk, so that one Android.mk doesn't depend on variables
+ # set up in the other Android.mk.
+-include $(LOCAL_PATH)/hostapd/Android.mk \
+-        $(LOCAL_PATH)/wpa_supplicant/Android.mk
++include $(LOCAL_PATH)/wpa_supplicant/Android.mk
+ endif

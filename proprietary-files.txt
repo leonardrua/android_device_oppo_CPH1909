@@ -646,7 +646,6 @@ vendor/etc/init/factorybsp_service.rc
 vendor/etc/init/fuelgauged_init.rc
 vendor/etc/init/fuelgauged_nvram_init.rc
 vendor/etc/init/gsm0710muxd.rc
-vendor/etc/init/hostapd.android.rc
 vendor/etc/init/hw/init.connectivity.rc
 vendor/etc/init/hw/init.modem.rc
 vendor/etc/init/hw/init.mt6765.rc

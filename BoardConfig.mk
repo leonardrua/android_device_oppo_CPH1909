@@ -230,14 +230,16 @@ AUDIOSERVER_MULTILIB := 32
 
 # WiFi
 #
-# wpa_supplicant, hostapd and libwifi-hal.so are NOT built from source: the
-# vendor tree already ships vendor/bin/hw/wpa_supplicant, vendor/bin/hostapd
-# and vendor/lib64/libwifi-hal.so (the stock 8.1 binaries, built against the
-# MTK driver). BOARD_WPA_SUPPLICANT_PRIVATE_LIB and BOARD_HOSTAPD_PRIVATE_LIB
-# are left unset because their usual MTK value, lib_driver_cmd_mt66xx, has no
-# source in this tree -- LineageOS's mt6735 device carries one as a prebuilt
-# .a, this tree does not -- so naming it would point the supplicant build at
-# a module that cannot be built.
+# wpa_supplicant and libwifi-hal.so are NOT built from source: the vendor
+# tree already ships vendor/bin/hw/wpa_supplicant and
+# vendor/lib64/libwifi-hal.so (the stock 8.1 binaries, built against the MTK
+# driver). BOARD_WPA_SUPPLICANT_PRIVATE_LIB is left unset because its usual
+# MTK value, lib_driver_cmd_mt66xx, has no source in this tree --
+# LineageOS's mt6735 device carries one as a prebuilt .a, this tree does
+# not -- so naming it would point the supplicant build at a module that
+# cannot be built. Hostapd is the exception: the AOSP HIDL service is built
+# from source (below), with BOARD_HOSTAPD_PRIVATE_LIB likewise unset so it
+# links the ANDROID_LIB_STUB generic nl80211 driver_cmd instead.
 #
 # BOARD_WLAN_DEVICE is deliberately NOT set to MediaTek, which is what an MTK
 # device would normally use. frameworks/opt/net/wifi/libwifi_hal/Android.mk:99
@@ -281,6 +283,16 @@ WIFI_DRIVER_STATE_CTRL_PARAM := "/dev/wmtWifi"
 WIFI_DRIVER_STATE_ON := "1"
 WIFI_DRIVER_STATE_OFF := "0"
 WIFI_HIDL_FEATURE_DUAL_INTERFACE := true
+
+# Build the AOSP hostapd HIDL service (module "hostapd",
+# /vendor/bin/hw/hostapd) so the framework finds
+# android.hardware.wifi.hostapd@1.0::IHostapd/default. The stock daemon
+# binary only registers the vendor.mediatek fqname, which AOSP WifiNative
+# never looks up, so SoftAP could never start. Building the hostapd module
+# without replacing the stock supplicant needs patches/0009, which decouples
+# hostapd/Android.mk from WPA_SUPPLICANT_VERSION in wpa_supplicant_8 (the
+# supplicant itself stays the stock binary, as described above).
+BOARD_HOSTAPD_DRIVER := NL80211
 
 # Bluetooth
 BOARD_HAVE_BLUETOOTH_MTK := true

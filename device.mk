@@ -242,6 +242,14 @@ PRODUCT_PACKAGES += \
     libvtservice_abi_v28_system \
     libims_abi_v28_system
 
+# AOSP hostapd HIDL service, built from source (see BOARD_HOSTAPD_DRIVER in
+# BoardConfig.mk and patches/0009). Registers
+# android.hardware.wifi.hostapd@1.0::IHostapd/default, which the framework
+# looks up for SoftAP; the stock daemon binary only registers the
+# vendor.mediatek fqname.
+PRODUCT_PACKAGES += \
+    hostapd
+
 # Source-built minijail replaces the stock 8.1 minijail blobs.
 # The stock minijail cannot parse Android 10's seccomp policies (nested
 # @include statements) and aborts media.codec. The stock
