@@ -747,8 +747,9 @@ interface is twoway while the wrapper ran a 1-thread RPC pool, so a
 synchronous vendor callback during `get()` deadlocks against the
 wrapper call waiting for its reply — and the enumerate watchdog only
 armed after `get()` returned, so it never fired; the pool is now 4
-threads and the watchdog arms before `get()` (declaring the callbacks
-`oneway` is still pending verification of the stock BpHw flags).
+threads, the watchdog arms before `get()`, and the callback interface
+declares `oneway` (verified: every stock `BpHw…ClientCallback::_hidl_*`
+passes `TF_ONE_WAY`, unlike the twoway `enroll`).
 (2) `face_hidl::on_error` dereferences the ColorOS `IFaceHalService`
 pointer (`*(ctx+8)`) unchecked — NULL on LineageOS — so the first
 enroll error SIGSEGV'd the vendor (tombstone `do_enroll ->
