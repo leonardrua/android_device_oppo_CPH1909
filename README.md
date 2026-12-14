@@ -146,6 +146,7 @@ is historical: there is no `0003` in the current set.)
 | `0007-wifi-init-iface-before-supplicant` | `frameworks/opt/net/wifi` | restore O/O-MR1 supplicant start order |
 | `0008-proxycontroller-empty-modem-id` | `frameworks/opt/telephony` | MTK RIL reports empty logicalModemIds; don't fail every radio-capability transaction as a duplicate (voice/SMS wedge + retry storm) |
 | `0009-wpa-supplicant-build-hostapd-only` | `external/wpa_supplicant_8` | build the AOSP hostapd HIDL service without replacing the stock supplicant |
+| `0010-proxycontroller-skip-noop-capability-revert` | `frameworks/opt/telephony` | don't re-issue radio-capability reverts that change nothing; the MTK RIL never completes transactions, so the 45 s timeout retry loop was resetting the modem via `AT+EFUN` forever |
 
 ### CI workflows
 
@@ -837,6 +838,33 @@ stock 64-bit blob (move two Parcels to a free stack slot, grow two heap
 allocations from 104 to 120 bytes, move `requestComplete()`'s saved `x25`),
 and `extract-files.sh` runs it after adding `libutilscallstack.so`. Only the
 64-bit copy is loaded by the 64-bit daemon; the 32-bit copy is skipped.
+
+### Radio capability transaction loop (45 s modem resets)
+
+The modem reset itself every 45 s (`POWER_OFF` service states,
+`md_modem_reboot_ind_hdlr` in AGPS, `ccmni0`/`ccmni1` PDN churn) even
+at idle. A live radio capture (2026-12-14) traced the whole loop to
+`ProxyController`: the MTK RIL answers the START and APPLY phases of a
+radio-capability transaction but never sends the unsolicited
+radio-capability-changed notification that completes it
+(`onNotificationRadioCapabilityChanged`), so the transaction stalls in
+`APPLYING` until the 45 s `EVENT_TIMEOUT`
+(`SET_RC_TIMEOUT_WAITING_MSEC`). The failure branch of
+`completeRadioCapabilityTransaction()` then unconditionally re-issued
+the transaction with the old RAFs via `doSetRadioCapabilities()`,
+bypassing the same-RAF no-op check in the public
+`setRadioCapability()`. Each retry's APPLY phase makes the MTK RIL
+calculate the new major slot (`RtcCapa`, RAFs 102405/36868 leave it at
+the default 0) and send `AT+EFUN=0,3`, resetting the modem; the
+framework then re-powers it (`AT+EFUN=1`, `AT+EFUN=3`) and the stuck
+transaction times out again 45 s later. `patches/0010` breaks the loop
+at its source: when the failed transaction was not changing any RAF
+and every phone is already at its old RAF, there is nothing to revert,
+so it reports the failure and clears the transaction instead of
+re-issuing it. Genuine RAF changes keep the existing revert behaviour.
+After this fix, expect one capability transaction (and its `AT+EFUN`)
+during boot-time setup and no further `ProxyController` timeouts or
+modem resets at idle.
 
 ### IMS / VoLTE
 

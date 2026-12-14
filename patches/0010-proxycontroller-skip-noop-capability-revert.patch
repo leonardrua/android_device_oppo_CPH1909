@@ -1,0 +1,75 @@
+From: leonardrua <101442512+leonardrua@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:00:00 +0800
+Subject: [PATCH] ProxyController: don't revert radio-capability transactions
+ that never changed anything
+
+The MediaTek fusion RIL never sends the unsolicited
+radio-capability-changed notification that completes a transaction
+(onNotificationRadioCapabilityChanged), so every transaction stalls in
+APPLYING and ends via the 45s timeout (SET_RC_TIMEOUT_WAITING_MSEC).
+The failure branch of completeRadioCapabilityTransaction() then
+unconditionally re-issues the transaction with the old RAFs via
+doSetRadioCapabilities(), bypassing the same-RAF no-op check in the
+public setRadioCapability(). Each retry's APPLY phase makes the MTK
+RIL send AT+EFUN=0,3, resetting the modem: a 45s loop of modem resets
+(POWER_OFF service states, data PDN churn) forever.
+
+When the failed transaction was not changing any RAF and every phone
+is already at its old RAF, there is nothing to revert. Skip the
+revert transaction, rotate the session id to invalidate the pending
+timeout (as the success branch does), and clear the transaction.
+Genuine RAF changes keep the existing revert behaviour.
+
+---
+ .../java/com/android/internal/telephony/ProxyController.java |  40 ++++++++++++++++---
+ 1 file changed, 35 insertions(+), 5 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/ProxyController.java b/src/java/com/android/internal/telephony/ProxyController.java
+--- a/src/java/com/android/internal/telephony/ProxyController.java
++++ b/src/java/com/android/internal/telephony/ProxyController.java
+@@ -569,13 +569,40 @@
+         } else {
+             intent = new Intent(TelephonyIntents.ACTION_SET_RADIO_CAPABILITY_FAILED);
+ 
+-            // now revert.
++            // Revert to the old radio access families, unless there is
++            // nothing to revert: every phone is already at its old RAF and
++            // the failed transaction was not changing any RAF. The public
++            // setRadioCapability() entry point already short-circuits that
++            // case; do the same here instead of unconditionally re-issuing
++            // the transaction. The MediaTek fusion RIL never sends the
++            // unsolicited radio-capability-changed notification that
++            // completes a transaction, so every transaction against it
++            // ends here via the 45s timeout with the phones still at their
++            // old RAF; re-issuing it makes the MTK RIL reset the modem
++            // (AT+EFUN) on every retry, looping forever.
+             mTransactionFailed = false;
+-            RadioAccessFamily[] rafs = new RadioAccessFamily[mPhones.length];
++            boolean nothingToRevert = true;
+             for (int phoneId = 0; phoneId < mPhones.length; phoneId++) {
+-                rafs[phoneId] = new RadioAccessFamily(phoneId, mOldRadioAccessFamily[phoneId]);
+-            }
+-            doSetRadioCapabilities(rafs);
++                if (mOldRadioAccessFamily[phoneId] != mNewRadioAccessFamily[phoneId]
++                        || mOldRadioAccessFamily[phoneId]
++                                != mPhones[phoneId].getRadioAccessFamily()) {
++                    nothingToRevert = false;
++                    break;
++                }
++            }
++            if (nothingToRevert) {
++                // make messages about the old transaction obsolete
++                // (specifically the timeout), as in the success branch
++                mRadioCapabilitySessionId = mUniqueIdGenerator.getAndIncrement();
++                clearTransaction();
++            } else {
++                RadioAccessFamily[] rafs = new RadioAccessFamily[mPhones.length];
++                for (int phoneId = 0; phoneId < mPhones.length; phoneId++) {
++                    rafs[phoneId] = new RadioAccessFamily(phoneId,
++                            mOldRadioAccessFamily[phoneId]);
++                }
++                doSetRadioCapabilities(rafs);
++            }
+         }
+ 
+         // Broadcast that we're done
