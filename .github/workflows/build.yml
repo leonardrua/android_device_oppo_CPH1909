@@ -108,7 +108,7 @@ jobs:
       RESULT_DIR: ${{ github.workspace }}/result
 
       # Fixed sources.
-      LINEAGE_MANIFEST_URL: https://github.com/LineageOS/android.git
+      LINEAGE_MANIFEST_URL: https://github.com/LineageOS-Revived/android.git
       LINEAGE_BRANCH: lineage-17.1
       KERNEL_REPO: leonardrua/A5S-8.1-kernel-source
       KERNEL_BRANCH: lineageos-no-bakasu-susfs
