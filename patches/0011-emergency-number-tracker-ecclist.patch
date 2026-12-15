@@ -1,0 +1,83 @@
+From: leonardrua <101442512+leonardrua@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:30:00 +0800
+Subject: [PATCH] EmergencyNumberTracker: stop classifying 08 numbers as
+ emergency
+
+This RIL has no HAL 1.4 emergency-number-list unsolicited response, so
+EmergencyNumberTracker always uses the ril.ecclist property fallback.
+Two defects in that fallback then break Indonesian numbers:
+
+1. MTK writes ril.ecclist1 as "number,mcc" entries separated by ';'
+   ("112,-1;911,-1", built by RtcEccNumberController::parseSimEcc).
+   The tracker splits only on ',', turning MCC fields into bogus
+   emergency numbers ("-1" -> "1", "-1;911" -> "1911" after stripping
+   separators). Split on ';' first and take the number field.
+
+2. The hardcoded no-SIM fallback list appended for the empty first
+   slot ("112,911,000,08,110,118,119,999") contains "08", the
+   Indonesian national trunk prefix. TelephonyManager aggregates that
+   list across phones and matches by prefix, so every 08... mobile
+   number is classified as a potential emergency number: Telecom
+   blocks Messaging-originated CALL intents, the Dialer places the
+   call as an emergency call which ends immediately ("Nomor darurat"
+   in the call UI), and MTK RIL ecc-mode handling rejects SMS to such
+   numbers. Drop "08" from both hardcoded fallback lists in this
+   tracker; 112 remains as the no-SIM emergency number.
+
+---
+ .../telephony/emergency/EmergencyNumberTracker.java | 23 ++++++++---
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/emergency/EmergencyNumberTracker.java b/src/java/com/android/internal/telephony/emergency/EmergencyNumberTracker.java
+--- a/src/java/com/android/internal/telephony/emergency/EmergencyNumberTracker.java
++++ b/src/java/com/android/internal/telephony/emergency/EmergencyNumberTracker.java
+@@ -620,13 +620,21 @@
+             emergencyNumbers = SystemProperties.get("ro.ril.ecclist");
+         }
+         if (!TextUtils.isEmpty(emergencyNumbers)) {
+-            // searches through the comma-separated list for a match,
+-            // return true if one is found.
+-            for (String emergencyNum : emergencyNumbers.split(",")) {
++            // Some RILs (MediaTek fusion) write entries as "number,mcc"
++            // separated by ';' (e.g. "112,-1;911,-1"). Split on ';' first
++            // and take the number field of each entry; splitting on ','
++            // alone would turn the MCC fields into bogus emergency
++            // numbers ("-1" -> "1", "-1;911" -> "1911" after stripping).
++            for (String entry : emergencyNumbers.split(";")) {
++                String emergencyNum = entry.split(",")[0];
+                 emergencyNumberList.add(getLabeledEmergencyNumberForEcclist(emergencyNum));
+             }
+         }
+-        emergencyNumbers = ((slotId < 0) ? "112,911,000,08,110,118,119,999" : "112,911");
++        // The upstream no-SIM fallback list also contains "08", which is the
++        // national trunk prefix in Indonesia (this device's market):
++        // prefix-matching it classifies every national mobile number
++        // (08...) as an emergency number. 112 remains as the no-SIM ECC.
++        emergencyNumbers = ((slotId < 0) ? "112,911,000,110,118,119,999" : "112,911");
+         for (String emergencyNum : emergencyNumbers.split(",")) {
+             emergencyNumberList.add(getLabeledEmergencyNumberForEcclist(emergencyNum));
+         }
+@@ -724,7 +732,10 @@
+         if (!TextUtils.isEmpty(emergencyNumbers)) {
+             // searches through the comma-separated list for a match,
+             // return true if one is found.
+-            for (String emergencyNum : emergencyNumbers.split(",")) {
++            for (String entry : emergencyNumbers.split(";")) {
++                // MediaTek ecclist entries are "number,mcc" (see
++                // getEmergencyNumberListFromEccList); compare on the number.
++                String emergencyNum = entry.split(",")[0];
+                 // According to com.android.i18n.phonenumbers.ShortNumberInfo, in
+                 // these countries, if extra digits are added to an emergency number,
+                 // it no longer connects to the emergency service.
+@@ -760,8 +771,9 @@
+ 
+         // If slot id is invalid, means that there is no sim card.
+         // According spec 3GPP TS22.101, the following numbers should be
+-        // ECC numbers when SIM/USIM is not present.
+-        emergencyNumbers = ((slotId < 0) ? "112,911,000,08,110,118,119,999" : "112,911");
++        // ECC numbers when SIM/USIM is not present. ("08" omitted: national
++        // trunk prefix in Indonesia, see getEmergencyNumberListFromEccList().)
++        emergencyNumbers = ((slotId < 0) ? "112,911,000,110,118,119,999" : "112,911");
+ 
+         for (String emergencyNum : emergencyNumbers.split(",")) {
+             if (useExactMatch) {
