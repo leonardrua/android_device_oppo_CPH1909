@@ -725,6 +725,7 @@
     <hal format="hidl">
         <name>android.hardware.wifi.hostapd</name>
         <transport>hwbinder</transport>
+        <lazy>true</lazy>
         <version>1.0</version>
         <interface>
             <name>IHostapd</name>
