@@ -213,6 +213,11 @@ function blob_fixup() {
             # thermal-handler Parcels down by 8 bytes and grow the two AGPS
             # heap allocations; see the script for the full explanation.
             python3 "${MY_DIR}/tools/patch-mtk-ril-parcel-abi.py" "${2}"
+            # AT+EAIC=2 makes the modem hold incoming calls for framework
+            # approval via the MTK vendor indication that AOSP RILJ never
+            # registers; mode 3 lets the modem approve and report through
+            # the standard indication instead. See script header.
+            python3 "${MY_DIR}/tools/patch-mtk-eaic-mode.py" "${2}"
             ;;
         vendor/lib*/libcam.camadapter.so)
             patchelf --add-needed "libutilscallstack.so" "${2}"

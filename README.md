@@ -840,6 +840,26 @@ allocations from 104 to 120 bytes, move `requestComplete()`'s saved `x25`),
 and `extract-files.sh` runs it after adding `libutilscallstack.so`. Only the
 64-bit copy is loaded by the 64-bit daemon; the 32-bit copy is skipped.
 
+### Incoming-call approval (EAIC mode)
+
+The stock RIL sends `AT+EAIC=2` at init
+(`RmcCallControlCommonRequestHandler` constructor): the modem then
+holds incoming calls for explicit framework approval through the
+MTK vendor indication (`incomingCallIndication` /
+`setCallIndication`), which AOSP RILJ never registers, so
+`librilfusion` drops it (`mRadioIndicationMtk == NULL`) and the
+callee never rings while the caller rings out. Mode 3 lets the
+modem approve calls itself and report them through the standard
+call-state indication. `tools/patch-mtk-eaic-mode.py` flips the
+single mode digit in both `libmtk-ril.so` copies (hooked in
+`extract-files.sh` next to the Parcel patch). This is the blob-side
+equivalent of phh's GSI `AT+EAIC=2`→`=3` rewrite, chosen over the
+framework-side MTK-callback registration (AndyCGYan telephony
+patch 0005): that needs a `vendor.mediatek.hardware.radio-V2.0-java`
+HIDL library that does not exist in this tree, and its data-call
+Ex forwarding is unnecessary here since the standard data path
+already works.
+
 ### Radio capability transaction loop (45 s modem resets)
 
 The modem reset itself every 45 s (`POWER_OFF` service states,
