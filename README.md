@@ -916,6 +916,17 @@ comment block.
 
 ## Other hardware
 
+### Battery voltage/temperature reporting
+
+The framework showed a battery voltage of 4 mV and 0 °C: healthd
+expects `voltage_now` in microvolts (it divides by 1000), but the
+MTK charger's custom `voltage_now` attribute returned millivolts,
+and temperature was only exposed as the MTK-custom `batt_temp`
+property, so healthd never found the standard `temp` node. Fixed in
+the kernel (`A5S-8.1-kernel-source` 9e7a23061): `voltage_now` now
+returns µV, and `POWER_SUPPLY_PROP_TEMP` is published alongside
+`batt_temp` with the same tenths-of-a-degree value.
+
 ### Camera
 
 The 8.1 MediaTek camera HAL stack runs against Android 10 with
