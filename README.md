@@ -147,7 +147,6 @@ is historical: there is no `0003` in the current set.)
 | `0008-proxycontroller-empty-modem-id` | `frameworks/opt/telephony` | MTK RIL reports empty logicalModemIds; don't fail every radio-capability transaction as a duplicate (voice/SMS wedge + retry storm) |
 | `0009-wpa-supplicant-build-hostapd-only` | `external/wpa_supplicant_8` | build the AOSP hostapd HIDL service without replacing the stock supplicant |
 | `0010-proxycontroller-skip-noop-capability-revert` | `frameworks/opt/telephony` | don't re-issue radio-capability reverts that change nothing; the MTK RIL never completes transactions, so the 45 s timeout retry loop was resetting the modem via `AT+EFUN` forever |
-| `0011-emergency-number-tracker-ecclist` | `frameworks/opt/telephony` | parse MTK `ril.ecclist` `number,mcc;` entries correctly and drop the bogus `08` trunk prefix from the no-SIM fallback (was classifying every `08…` number as an emergency number) |
 
 ### CI workflows
 
@@ -866,25 +865,6 @@ re-issuing it. Genuine RAF changes keep the existing revert behaviour.
 After this fix, expect one capability transaction (and its `AT+EFUN`)
 during boot-time setup and no further `ProxyController` timeouts or
 modem resets at idle.
-
-### Emergency-number misclassification (08… numbers treated as emergency)
-
-Tester videos (2026-12-15): the Dialer shows a normal national call as
-"Nomor darurat" (emergency number) and ends it, tapping Call in
-Messaging does nothing, and an SMS to the same number reports
-"Tidak dikirim". Root cause is the `ril.ecclist` fallback in
-`EmergencyNumberTracker` (this RIL never sends the HAL 1.4
-emergency-list unsolicited response, so the fallback always runs):
-MTK writes `ril.ecclist1` as `number,mcc` entries separated by `;`
-(`112,-1;911,-1`, built by `RtcEccNumberController::parseSimEcc`),
-which AOSP splits on `,` only, manufacturing bogus entries (`1`,
-`1911`); and the hardcoded no-SIM fallback list appended for the
-empty first slot contains `08`, Indonesia's trunk prefix, so prefix
-matching flags every national mobile number as a potential emergency
-number (visible in `dumpsys telephony.registry` as a `Number-08`
-entry with source 0 under subId -1). `patches/0011` parses the MTK
-entry format and drops `08` from both hardcoded fallback lists
-(112 remains for no-SIM emergency calling).
 
 ### IMS / VoLTE
 
