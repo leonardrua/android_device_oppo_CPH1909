@@ -1004,6 +1004,23 @@ vold detects `exfat` support and the external card mounts. The kernel carries
 arter97's mainline exFAT backport for 4.9 (the staging driver is not usable on
 this kernel) with SELinux vxattr defaults matching Q policy.
 
+### sdcardfs and app external storage
+
+Games such as Free Fire create their hotfix/cache directories under
+`/storage/emulated/0/Android/data/<package>/` and then write into them through
+sdcardfs. The OPPO 4.9 sdcardfs port had an incomplete credential-override
+backport: `sdcardfs_mkdir()` never called `revert_fsids()` on exit, leaving the
+calling task with `fsuid/fsgid` set to `media_rw` (1023) after any `mkdir` on
+emulated storage. That broke the app's following write with `EACCES`, which
+surfaces as "SaveFailed" when a game saves a downloaded hotfix.
+
+Kernel branch `lineageos-no-bakasu-susfs` commit `3a84961` fixes that and
+backports the relevant Android 4.9 sdcardfs fixes: stale-permission locking
+around `sdcardfs_permission()`/interpose, the `-ENOENT` retry for racing
+lookups during file creation, strict-length case-insensitive `qstr` matching,
+and no `d_drop()` in `d_revalidate()`. The fix is built into the kernel image
+and boot/OTA images.
+
 ### Offline charging (KPOC)
 
 With the phone off and the charger connected, `kpoc_charger` never started:
