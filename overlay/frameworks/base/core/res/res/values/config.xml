@@ -115,7 +115,13 @@
     <bool name="config_wifi_background_scan_support">true</bool>
     <bool name="config_wifi_dual_band_support">true</bool>
     <bool name="config_wifi_framework_enable_associated_network_selection">false</bool>
-    <string name="config_wifi_framework_sap_2G_channel_list">0</string>
+    <!-- Stock ColorOS uses "0" for MediaTek auto channel selection, but
+         Android 10 parses this as a literal allowed-channel list. A "0"
+         entry makes the framework pick channel 0, which AOSP hostapd treats
+         as ACS; the MTK driver lacks standard cfg80211 survey/ACS support,
+         so IHostapd.addAccessPoint fails (FAILURE_UNKNOWN) while the hostapd
+         service stays running. Use AOSP's non-overlapping 2.4 GHz channels. -->
+    <string name="config_wifi_framework_sap_2G_channel_list">1,6,11</string>
     <integer name="config_wifi_framework_wifi_score_bad_rssi_threshold_24GHz">-85</integer>
     <integer name="config_wifi_framework_wifi_score_bad_rssi_threshold_5GHz">-82</integer>
     <integer name="config_wifi_framework_wifi_score_entry_rssi_threshold_24GHz">-85</integer>

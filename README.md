@@ -787,6 +787,27 @@ groups/capabilities: this kernel enables `CONFIG_ANDROID_PARANOID_NETWORK`, so
 `inet` group or holds `CAP_NET_RAW`; the override uses AOSP's
 `inet net_raw net_admin` groups and `NET_RAW NET_ADMIN` capabilities.
 
+### Hotspot (SoftAP)
+
+SoftAP uses the source-built AOSP hostapd HIDL service (`hostapd`, patch
+`0009`) because the stock MTK hostapd only implements the vendor
+`vendor.mediatek.hardware.wifi.hostapd` interface that AOSP `WifiNative` never
+queries. The stock overlay's `config_wifi_framework_sap_2G_channel_list = "0"`
+is MediaTek's sentinel for automatic channel selection, not a channel number.
+LineageOS 17.1 treats it as a literal allowed-channel list, so the framework
+selected channel 0 and passed `channel=0, enableAcs=false` to hostapd. AOSP
+hostapd reads `channel=0` as "run ACS" (`CONFIG_ACS=y`); `acs_init()` then
+attempts a cfg80211 survey scan on `ap0`, which fails because the MTK 4.9
+`wlan_drv_gen4m` driver has no standard `dump_survey`/ACS-offload support (its
+ACS is the private `MTK-ACS` testmode path used by the stock supplicant, and
+`BOARD_HOSTAPD_PRIVATE_LIB` is intentionally unset). `hostapd_enable_iface()`
+therefore fails and `IHostapd.addAccessPoint` returns `FAILURE_UNKNOWN` (1);
+the hostapd daemon itself stays alive, so the service looks healthy while
+`SoftApManager` tears tethering down. The overlay now uses concrete channels
+`1,6,11` so hostapd skips ACS; `/data/misc/wifi/softap.conf` entries with
+`apChannel=0` are resolved from that list at each start, so no data wipe is
+needed.
+
 ### Bluetooth
 
 The stock Bluetooth stack runs with the AOSP stack tuning from

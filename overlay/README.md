@@ -95,12 +95,26 @@ Every resource that differs is either emitted or listed under
 | `config_wifi_background_scan_support` | `false` | `true` |
 | `config_wifi_dual_band_support` | `false` | `true` |
 | `config_wifi_framework_enable_associated_network_selection` | `true` | `false` |
-| `config_wifi_framework_sap_2G_channel_list` | `1,6,11` | `0` |
+| `config_wifi_framework_sap_2G_channel_list` | `1,6,11` | `0` (MTK auto-channel; emitted as `1,6,11`) |
 | `config_wifi_framework_wifi_score_bad_rssi_threshold_24GHz` | `-83` | `-85` |
 | `config_wifi_framework_wifi_score_bad_rssi_threshold_5GHz` | `-80` | `-82` |
 | `config_wifi_framework_wifi_score_entry_rssi_threshold_24GHz` | `-80` | `-85` |
 | `config_wifi_framework_wifi_score_entry_rssi_threshold_5GHz` | `-77` | `-82` |
 | `config_wifi_random_mac_oui` | `DA-A1-19` | `00-0C-E7` |
+
+`config_wifi_framework_sap_2G_channel_list` is deliberately **not** emitted
+with the stock value. Stock `"0"` is MediaTek's sentinel for automatic channel
+selection (`MTK-ACS` in the stock supplicant), not a literal channel number.
+LineageOS 17.1 parses the resource as a comma-separated allowed-channel list
+(`WifiApConfigStore`), so `"0"` made `ApConfigUtil.chooseApChannel()` return
+channel 0. The framework then passed `channel=0` / `enableAcs=false` to
+hostapd; AOSP hostapd interpreted channel 0 as ACS regardless
+(`CONFIG_ACS=y`), attempted a cfg80211 survey scan on `ap0`, and failed
+because the MTK driver has no standard survey/ACS support. The HIDL method
+returned `FAILURE_UNKNOWN` (`IHostapd.addAccessPoint failed: 1`) while the
+hostapd service stayed up, so SoftAP never started. The emitted value keeps
+the LineageOS/AOSP default `1,6,11`; concrete channels bypass the broken ACS
+path.
 
 ### Bluetooth
 
