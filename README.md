@@ -664,8 +664,11 @@ vendor module, in the stock order **Silead** (`fingerprint.silead.default.so`,
 `libsl_fp_impl.so`, `/dev/silead_fp`) then **Egis**
 (`fingerprint.egis.default.so`,
 `vendor.egistec.hardware.fingerprint@4.0.so`/`libRbsFlow.so`, `/dev/esfp0`),
-recording the winner in `persist.sys.fp.vendor`. No
-`fingerprint.default.so` alias exists (the platform already ships a real
+recording the winner in `persist.sys.fp.vendor`. Open validates the vendor
+module and device API 2.1, closes rejected partial opens before trying the
+next vendor, wraps `common.close` to unload the vendor module and invalidate
+pending callback watchdogs, and protects all shared shim state with a mutex.
+No `fingerprint.default.so` alias exists (the platform already ships a real
 `fingerprint.default`, and the `mt6765` variant resolves first). The stock
 ColorOS `fps_hal`/`fpay_hal` services are disabled through first-wins copy
 overrides.
@@ -683,12 +686,12 @@ On this hardware unit:
   called and the sensor never saw a session. The TEE-side enumerate returns
   count 0, so the missing link is the Egis userspace HAL's enumerated
   callback to the AOSP service.
-* The shim wraps `enumerate()`/`set_notify()` **for the Egis backend only**:
-  it trampolines notify callbacks and, if no terminal enumerated callback
-  arrives within 500 ms after the vendor `enumerate()` returns, synthesizes
-  one (`fid=0, remaining=0`) so the cleanup client can finish. Confirmed on
-  device 2026-12-12: enrollment starts immediately instead of wedging behind
-  the cleanup client.
+* The shim trampolines notify callbacks and wraps `enumerate()`:
+  if no terminal enumerated callback arrives within 500 ms after a successful
+  vendor `enumerate()`, it synthesizes one (`fid=0, remaining=0`) so the
+  cleanup client can finish. On Egis this is required; Silead delivers its
+  callback normally and wins the race. Confirmed on device 2026-12-12:
+  enrollment starts immediately instead of wedging behind the cleanup client.
 * The Egis HAL also breaks the other half of the legacy callback contract:
   `cancel()` must be followed by a `FINGERPRINT_ERROR_CANCELED` notify, but
   its cancel just stops the enroll task silently. The framework's enroll
@@ -707,8 +710,9 @@ On this hardware unit:
   enroll/authenticate/acquired notices for that operation are swallowed
   until the next enroll/authenticate/enumerate, so a stray notice cannot
   complete the restarted enroll client. Both backends get the wrappers
-  (no-ops for a well-behaved vendor). Host-tested against stub HALs
-  (synthesis on silent cancel, no duplicate when the vendor does send the
+  (no-ops for a well-behaved vendor); the mutex-protected watchdogs drop late
+  vendor duplicates of any error they synthesized. Host-tested against stub
+  HALs (synthesis on silent cancel, no duplicate when the vendor does send the
   error, stray post-error notices swallowed, enumerate after an error
   unaffected, nothing when idle or after completion); on-device
   confirmation pending (the Silead path cannot be exercised on this
@@ -1060,9 +1064,9 @@ without it `ISoundTriggerHw` never registers. `manifest.xml` declares
 
 ## Known limitations / porting notes
 
-* **Fingerprint**: the Egis enumerate workaround is host-tested only; confirm
-  enrollment on device. The Silead backend is untouched and, per its blob
-  analysis, does not need the workaround.
+* **Fingerprint**: the Egis enumerate/cancel synthesis is host-tested only;
+  confirm enrollment on device. The Silead backend does not need callback
+  synthesis, but shares the trampoline and stale-notice suppression.
 * **Face**: forwarding to the OPPO backend is unverified on hardware.
 * **GPS**: no satellite fix has been observed yet; outdoor verification and
   the `/data/agps_supl` SELinux labels are outstanding.

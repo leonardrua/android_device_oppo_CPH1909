@@ -9,67 +9,45 @@
  * legacy fingerprint HAL with hw_get_module(FINGERPRINT_HARDWARE_MODULE_ID),
  * which probes fingerprint.<ro.hardware>.so -- fingerprint.mt6765.so here.
  *
- * The stock vendor image ships the real implementations per sensor vendor,
- * e.g. fingerprint.silead.default.so (HMI id "fingerprint.silead", API 2.1,
- * backed by libsl_fp_impl.so and /dev/silead_fp) and
- * fingerprint.egis.default.so (HMI id "fingerprint.egis", API 2.1, backed by
- * vendor.egistec.hardware.fingerprint@4.0.so + libRbsFlow.so).  hw_get_module
- * rejects a module whose HMI id does not match the requested class id, so a
- * plain symlink to a vendor module cannot satisfy the "fingerprint" class
- * probe.
+ * The stock vendor image ships per-sensor vendor HALs whose hw_module_t ids
+ * are "fingerprint.silead" / "fingerprint.egis", not "fingerprint". Since
+ * libhardware rejects an HMI whose id differs from the requested class id, a
+ * plain symlink cannot work. This shim exports the "fingerprint" HMI, loads
+ * the vendor modules directly via dlopen(), and forwards open() to the first
+ * usable API 2.1 module. The stock order is preserved: Silead first, then Egis.
+ * The winning vendor is recorded in persist.sys.fp.vendor.
  *
- * This module exports a "fingerprint"-id HMI that the AOSP service accepts,
- * then dlopens the vendor modules and forwards open() to the first one that
- * actually works.  The selection mirrors the stock OPPO service
- * (vendor.oppo.hardware.biometrics.fingerprint@2.1-service), which iterates a
- * table of {vendor, module id, model} in order -- "silead" then "egis" -- and
- * stops at the first module that reports API 2.1 and whose open() succeeds;
- * it then records the winner in persist.sys.fp.vendor.  Silead is first
- * because it is the CPH1909's primary sensor (Egis is the alternate build).
- * The vendor module's own version and methods are used unchanged, except
- * for the enumerate() and cancel() wrappers below.
+ * Vendor callback workarounds
+ * ---------------------------
+ * Android's legacy fingerprint HAL contract requires:
+ *   - enumerate() to eventually send FINGERPRINT_TEMPLATE_ENUMERATING with
+ *     remaining_templates == 0 (fid 0 for an empty gallery);
+ *   - cancel() to produce FINGERPRINT_ERROR_CANCELED for any running
+ *     enrollment/authentication;
+ *   - no further enroll/authenticate/acquired notices for an operation after
+ *     a terminal error.
  *
- * Enumerate workaround: Android 10's BiometricServiceBase starts an
- * internal template-cleanup enumerate client when the HAL connects, and
- * that client only finishes when the HAL sends a terminal
- * FINGERPRINT_TEMPLATE_ENUMERATING callback (fid=0, remaining=0 when the
- * gallery is empty).  The Egis vendor HAL enumerates fine in its TEE
- * (enrolled_count=0) but never delivers that terminal callback to the
- * AOSP service, so the cleanup client wedges forever and every real
- * client (enroll/authenticate) is queued behind it.  The wrapper below
- * trampolines notify() to observe the terminal callback and, if the
- * vendor HAL has not sent one shortly after enumerate() returns,
- * synthesizes it.  See install_vendor_workarounds().
+ * The Egis userspace HAL omits both terminal callbacks (it returns no
+ * enumerate message for an empty gallery and stops cancel() without an error
+ * notify). Silead honors both, but can emit a late terminal enroll notice
+ * from enroll_end after its own ERROR_CANCELED when cancel lands at the
+ * completion boundary. The wrappers below intercept callbacks for either
+ * backend:
  *
- * Cancel workaround: hardware/fingerprint.h requires cancel() to follow
- * up with a FINGERPRINT_ERROR_CANCELED notify ("Cancel pending enroll or
- * authenticate, sending FINGERPRINT_ERROR_CANCELED to all running
- * clients"), and the framework's EnrollClient/AuthenticationClient only
- * finish when that error notify arrives -- EnrollClient.stop() calls
- * HAL cancel() and does not synthesize the error itself.  The Egis HAL
- * never sends it: its cancel stops the enroll task and returns without
- * notifying (observed on device), so Settings'
- * FingerprintEnrollFindSensor, which cancels the enroll on first
- * progress and waits for FINGERPRINT_ERROR_CANCELED before starting
- * FingerprintEnrollEnrolling, hangs on the "touch sensor" page forever.
- * The cancel() wrapper below tracks whether an enroll/authenticate
- * operation is in progress, watches for a vendor error notify, and
- * synthesizes FINGERPRINT_ERROR_CANCELED shortly after a successful
- * cancel if the vendor sent none.
+ *   - FINGERPRINT_TEMPLATE_ENUMERATING: if enumerate() returned success and
+ *     no terminal callback arrives within 500 ms, synthesize fid=0,
+ *     remaining=0.
+ *   - FINGERPRINT_ERROR/CANCELED: if cancel() returned success while an
+ *     operation is active and no error notify arrives within 250 ms,
+ *     synthesize FINGERPRINT_ERROR_CANCELED.
+ *   - After a terminal error, suppress stray enroll/authenticate/acquired
+ *     notices until the next enroll/authenticate/enumerate begins. A late
+ *     duplicate ERROR_CANCELED after a synthesized one is also dropped.
  *
- * The Silead HAL honors the cancel contract (silfp_common_cancel sends
- * ERROR_CANCELED itself), so synthesis never fires there; its bug is
- * the mirror image: silfp_enroll_command's enroll-end path sends a
- * terminal enroll notice (remaining=0) when silfp_impl_enroll_end()
- * succeeds even if the exit was caused by cancel -- i.e. after the
- * ERROR_CANCELED already finished the framework enroll client.  If
- * that stray notice lands after Settings has restarted enrollment
- * (FindSensor cancels on first progress by design), it can complete
- * the new enroll client prematurely.  The trampoline therefore also
- * suppresses enroll/authenticate/acquired notices that arrive after
- * a terminal error for the current operation, until the next
- * enroll/authenticate/enumerate entry.  Both vendors get the same
- * wrappers; a well-behaved vendor makes them no-ops.
+ * All shared state is protected by a single mutex. Watchdog threads only
+ * claim the right to synthesize while holding that mutex, then invoke the
+ * service callback outside it. A well-behaved vendor simply wins the race
+ * and the watchdog becomes a no-op.
  */
 
 #define LOG_TAG "FingerprintShim"
@@ -77,18 +55,23 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <cutils/properties.h>
-#include <log/log.h>
 #include <hardware/fingerprint.h>
 #include <hardware/hardware.h>
+#include <log/log.h>
 
-/* Property the stock service uses to record the detected vendor. */
+/* Property the stock OPPO service uses to record the detected vendor. */
 #define FP_VENDOR_PROP "persist.sys.fp.vendor"
+
+/* Grace periods before synthesizing missing vendor callbacks. */
+#define ENUMERATE_SYNTH_DELAY_US (500 * 1000)
+#define CANCEL_SYNTH_DELAY_US    (250 * 1000)
 
 struct fp_vendor {
     /* Value written to persist.sys.fp.vendor. */
@@ -99,10 +82,6 @@ struct fp_vendor {
     const char *model;
 };
 
-/*
- * Ordered probe list; add an entry for any other vendor whose legacy module
- * the vendor tree installs (there are only these two in the CPH1909 dump).
- */
 static const struct fp_vendor kFpVendors[] = {
     { "silead", "fingerprint.silead", "silead_sil-5180" },
     { "egis",   "fingerprint.egis",   "egis-et520" },
@@ -111,266 +90,530 @@ static const struct fp_vendor kFpVendors[] = {
 #define FP_VENDOR_COUNT (sizeof(kFpVendors) / sizeof(kFpVendors[0]))
 
 /*
- * Enumerate-callback workaround (see the file header).  There is exactly
- * one fingerprint device per process, so plain statics are sufficient.
+ * The legacy HAL exposes one fingerprint device per process (the notify
+ * callback carries no device context), so the wrappers share one
+ * mutex-protected state object initialized when a vendor device is opened.
  */
-static fingerprint_device_t *g_vendor_dev;
-static int (*g_vendor_enumerate)(fingerprint_device_t *dev);
-static int (*g_vendor_set_notify)(fingerprint_device_t *dev,
-                                  fingerprint_notify_t notify);
-static int (*g_vendor_enroll)(fingerprint_device_t *dev,
-                              const hw_auth_token_t *hat, uint32_t gid,
-                              uint32_t timeout_sec);
-static int (*g_vendor_authenticate)(fingerprint_device_t *dev,
-                                    uint64_t operation_id, uint32_t gid);
-static int (*g_vendor_cancel)(fingerprint_device_t *dev);
-static fingerprint_notify_t g_service_notify;
-static volatile int g_enum_terminal_seen;
-static volatile int g_enum_generation;
-static volatile int g_op_in_progress;
-static volatile int g_op_error_seen;
-static volatile int g_op_generation;
-/* Set when the current operation ended with a terminal error: further
- * enroll/authenticate/acquired notices belong to a dead operation
- * (e.g. Silead's enroll-end notice after cancel) and are swallowed
- * until the next enroll/authenticate/enumerate entry. */
-static volatile int g_op_suppress;
+struct fp_shim_state {
+    bool active;
+    fingerprint_device_t *vendor_dev;
+    void *vendor_handle;
+
+    int (*vendor_close)(hw_device_t *);
+    int (*vendor_set_notify)(fingerprint_device_t *, fingerprint_notify_t);
+    int (*vendor_enroll)(fingerprint_device_t *, const hw_auth_token_t *,
+                         uint32_t, uint32_t);
+    int (*vendor_authenticate)(fingerprint_device_t *, uint64_t, uint32_t);
+    int (*vendor_cancel)(fingerprint_device_t *);
+    int (*vendor_enumerate)(fingerprint_device_t *);
+
+    fingerprint_notify_t service_notify;
+
+    uint32_t op_generation;
+    bool op_in_progress;
+    bool op_error_seen;
+    bool op_suppress;
+    bool cancel_watch_armed;
+    bool cancel_synth_fired;
+
+    uint32_t enum_generation;
+    bool enum_terminal_seen;
+    bool enum_watch_armed;
+    bool enum_synth_fired;
+};
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct fp_shim_state g_state;
+
+static void shim_notify(const fingerprint_msg_t *msg);
+static int shim_set_notify(fingerprint_device_t *dev,
+                           fingerprint_notify_t notify);
+static int shim_enroll(fingerprint_device_t *dev,
+                       const hw_auth_token_t *hat, uint32_t gid,
+                       uint32_t timeout_sec);
+static int shim_authenticate(fingerprint_device_t *dev,
+                             uint64_t operation_id, uint32_t gid);
+static int shim_cancel(fingerprint_device_t *dev);
+static int shim_enumerate(fingerprint_device_t *dev);
+static int shim_close(hw_device_t *hwdev);
+
+/* Capture a notify callback assigned directly to dev->notify, if any. */
+static void capture_service_notify_locked(void) {
+    if (g_state.vendor_dev == NULL) {
+        return;
+    }
+
+    fingerprint_notify_t direct = g_state.vendor_dev->notify;
+    if (g_state.service_notify == NULL && direct != NULL &&
+        direct != shim_notify) {
+        g_state.service_notify = direct;
+        g_state.vendor_dev->notify = shim_notify;
+    }
+}
 
 static void shim_notify(const fingerprint_msg_t *msg) {
-    if (msg != NULL) {
-        switch (msg->type) {
-            case FINGERPRINT_ERROR:
-                /* Terminal for enroll/authenticate; also tells the cancel
-                 * watchdog that the vendor honored the FINGERPRINT_ERROR
-                 * that must follow cancel(), so it must not synthesize a
-                 * duplicate below.  Record this before forwarding. */
-                g_op_error_seen = 1;
-                g_op_in_progress = 0;
-                g_op_suppress = 1;
-                break;
-            case FINGERPRINT_TEMPLATE_ENROLLING:
-                /* Stray notice from a dead operation (see file header):
-                 * swallow it so it cannot complete the next client. */
-                if (g_op_suppress) {
-                    return;
-                }
-                if (msg->data.enroll.samples_remaining == 0) {
-                    g_op_in_progress = 0;
-                }
-                break;
-            case FINGERPRINT_AUTHENTICATED:
-                if (g_op_suppress) {
-                    return;
-                }
-                /* fid == 0 is "not recognized", the operation continues. */
-                if (msg->data.authenticated.finger.fid != 0) {
-                    g_op_in_progress = 0;
-                }
-                break;
-            case FINGERPRINT_ACQUIRED:
-                if (g_op_suppress) {
-                    return;
-                }
-                break;
-            case FINGERPRINT_TEMPLATE_ENUMERATING:
-                if (msg->data.enumerated.remaining_templates == 0) {
-                    g_enum_terminal_seen = 1;
-                }
-                break;
-            default:
-                break;
-        }
+    if (msg == NULL) {
+        ALOGW("Vendor HAL delivered a null fingerprint message");
+        return;
     }
-    if (g_service_notify != NULL) {
-        g_service_notify(msg);
+
+    fingerprint_notify_t notify = NULL;
+    bool forward = true;
+
+    pthread_mutex_lock(&g_lock);
+
+    switch (msg->type) {
+        case FINGERPRINT_ERROR:
+            /* Drop a late vendor duplicate of an error we synthesized. */
+            if (g_state.cancel_synth_fired &&
+                msg->data.error == FINGERPRINT_ERROR_CANCELED) {
+                forward = false;
+                break;
+            }
+            if (msg->data.error != FINGERPRINT_ERROR_CANCELED) {
+                g_state.cancel_synth_fired = false;
+            }
+            g_state.op_error_seen = true;
+            g_state.op_in_progress = false;
+            g_state.op_suppress = true;
+            g_state.cancel_watch_armed = false;
+            ++g_state.op_generation;
+            break;
+
+        case FINGERPRINT_TEMPLATE_ENROLLING:
+            /* Stray notice from an operation that already ended in error. */
+            if (g_state.op_suppress) {
+                forward = false;
+                break;
+            }
+            if (msg->data.enroll.samples_remaining == 0) {
+                g_state.op_in_progress = false;
+                g_state.cancel_watch_armed = false;
+                ++g_state.op_generation;
+            }
+            break;
+
+        case FINGERPRINT_AUTHENTICATED:
+            if (g_state.op_suppress) {
+                forward = false;
+                break;
+            }
+            /* fid == 0 is "not recognized"; the operation continues. */
+            if (msg->data.authenticated.finger.fid != 0) {
+                g_state.op_in_progress = false;
+                g_state.cancel_watch_armed = false;
+                ++g_state.op_generation;
+            }
+            break;
+
+        case FINGERPRINT_ACQUIRED:
+            if (g_state.op_suppress) {
+                forward = false;
+            }
+            break;
+
+        case FINGERPRINT_TEMPLATE_ENUMERATING:
+            if (msg->data.enumerated.remaining_templates == 0) {
+                if (g_state.enum_synth_fired &&
+                    msg->data.enumerated.finger.fid == 0) {
+                    /* Duplicate empty-gallery terminator we synthesized. */
+                    g_state.enum_synth_fired = false;
+                    forward = false;
+                } else {
+                    g_state.enum_terminal_seen = true;
+                    g_state.enum_watch_armed = false;
+                }
+            }
+            break;
+
+        default:
+            break;
+    }
+
+    notify = g_state.service_notify;
+    pthread_mutex_unlock(&g_lock);
+
+    if (forward && notify != NULL) {
+        notify(msg);
     }
 }
 
-/*
- * If the service assigned dev->notify directly instead of calling
- * set_notify(), capture it and route it through the trampoline so
- * callbacks are observable by the workarounds below.
- */
-static void capture_service_notify(void) {
-    if (g_service_notify == NULL && g_vendor_dev->notify != NULL &&
-        g_vendor_dev->notify != shim_notify) {
-        g_service_notify = g_vendor_dev->notify;
-        g_vendor_dev->notify = shim_notify;
-    }
+static void begin_operation_locked(void) {
+    capture_service_notify_locked();
+    ++g_state.op_generation;
+    g_state.op_in_progress = true;
+    g_state.op_error_seen = false;
+    g_state.op_suppress = false;
+    g_state.cancel_watch_armed = false;
+    g_state.cancel_synth_fired = false;
 }
 
-static void begin_operation(void) {
-    capture_service_notify();
-    /* Bumping the generation invalidates any cancel watchdog still
-     * pending for a previous operation. */
-    g_op_generation++;
-    g_op_error_seen = 0;
-    g_op_in_progress = 1;
-    g_op_suppress = 0;
+static void abort_operation_locked(uint32_t generation) {
+    if (g_state.op_generation == generation) {
+        g_state.op_in_progress = false;
+        g_state.cancel_watch_armed = false;
+    }
 }
 
 static int shim_set_notify(fingerprint_device_t *dev,
                            fingerprint_notify_t notify) {
     (void)dev;
-    g_service_notify = notify;
-    if (g_vendor_set_notify != NULL) {
-        return g_vendor_set_notify(g_vendor_dev, shim_notify);
+
+    fingerprint_device_t *vendor_dev;
+    int (*vendor_set_notify)(fingerprint_device_t *, fingerprint_notify_t);
+    fingerprint_notify_t previous;
+    bool fallback;
+
+    pthread_mutex_lock(&g_lock);
+    capture_service_notify_locked();
+    previous = g_state.service_notify;
+    g_state.service_notify = notify;
+    vendor_dev = g_state.vendor_dev;
+    vendor_set_notify = g_state.vendor_set_notify;
+    fallback = (vendor_set_notify == NULL);
+    if (fallback && vendor_dev != NULL) {
+        vendor_dev->notify = shim_notify;
     }
-    g_vendor_dev->notify = shim_notify;
-    return 0;
+    pthread_mutex_unlock(&g_lock);
+
+    if (fallback) {
+        return vendor_dev != NULL ? 0 : -ENODEV;
+    }
+    if (vendor_dev == NULL) {
+        return -ENODEV;
+    }
+
+    int ret = vendor_set_notify(vendor_dev, shim_notify);
+    if (ret != 0) {
+        pthread_mutex_lock(&g_lock);
+        if (g_state.service_notify == notify) {
+            g_state.service_notify = previous;
+        }
+        pthread_mutex_unlock(&g_lock);
+    }
+    return ret;
 }
 
-static void synthesize_terminal_enumerated(void) {
+static void maybe_synthesize_enumerated(uint32_t generation) {
     fingerprint_msg_t msg;
+    fingerprint_notify_t notify = NULL;
+    bool synthesize = false;
 
     memset(&msg, 0, sizeof(msg));
     msg.type = FINGERPRINT_TEMPLATE_ENUMERATING;
     msg.data.enumerated.finger.gid = 0;
     msg.data.enumerated.finger.fid = 0;
     msg.data.enumerated.remaining_templates = 0;
-    ALOGW("Vendor HAL sent no terminal enumerated callback; synthesizing one");
-    g_enum_terminal_seen = 1;
-    g_service_notify(&msg);
+
+    pthread_mutex_lock(&g_lock);
+    if (generation == g_state.enum_generation &&
+        !g_state.enum_terminal_seen && g_state.service_notify != NULL) {
+        g_state.enum_terminal_seen = true;
+        g_state.enum_synth_fired = true;
+        g_state.enum_watch_armed = false;
+        notify = g_state.service_notify;
+        synthesize = true;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    if (synthesize) {
+        ALOGW("Vendor HAL sent no terminal enumerated callback; "
+              "synthesizing one");
+        notify(&msg);
+    }
 }
 
 static void *enum_watchdog(void *arg) {
-    int generation = (int)(uintptr_t)arg;
+    uint32_t generation = (uint32_t)(uintptr_t)arg;
 
-    /* Grace period for vendors that deliver enumerate callbacks
-     * asynchronously from their own thread after enumerate() returns. */
-    usleep(500 * 1000);
-    if (generation == g_enum_generation && !g_enum_terminal_seen &&
-        g_service_notify != NULL) {
-        synthesize_terminal_enumerated();
-    }
+    /* Grace period for vendors that deliver enumerate callbacks from their
+     * own thread after enumerate() returns. */
+    usleep(ENUMERATE_SYNTH_DELAY_US);
+    maybe_synthesize_enumerated(generation);
     return NULL;
 }
 
 static int shim_enumerate(fingerprint_device_t *dev) {
-    int ret;
-    int generation;
-    pthread_t thread;
     (void)dev;
 
-    capture_service_notify();
+    fingerprint_device_t *vendor_dev;
+    int (*vendor_enumerate)(fingerprint_device_t *);
+    uint32_t generation;
 
-    /* A new operation: stop suppressing notices left over from a
-     * previously error-terminated enroll/authenticate operation. */
-    g_op_suppress = 0;
-    g_enum_terminal_seen = 0;
-    generation = ++g_enum_generation;
-    ret = g_vendor_enumerate(g_vendor_dev);
-    if (ret == 0 && !g_enum_terminal_seen && g_service_notify != NULL) {
+    pthread_mutex_lock(&g_lock);
+    capture_service_notify_locked();
+    /* A new operation: stop suppressing notices from an error-terminated
+     * enroll/authenticate operation. */
+    g_state.op_suppress = false;
+    g_state.enum_terminal_seen = false;
+    g_state.enum_synth_fired = false;
+    g_state.enum_watch_armed = false;
+    generation = ++g_state.enum_generation;
+    vendor_dev = g_state.vendor_dev;
+    vendor_enumerate = g_state.vendor_enumerate;
+    pthread_mutex_unlock(&g_lock);
+
+    if (vendor_dev == NULL || vendor_enumerate == NULL) {
+        return -ENOSYS;
+    }
+
+    int ret = vendor_enumerate(vendor_dev);
+    if (ret != 0) {
+        return ret;
+    }
+
+    bool arm = false;
+    pthread_mutex_lock(&g_lock);
+    if (generation == g_state.enum_generation &&
+        !g_state.enum_terminal_seen && g_state.service_notify != NULL &&
+        !g_state.enum_watch_armed) {
+        g_state.enum_watch_armed = true;
+        arm = true;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    if (arm) {
+        pthread_t thread;
         if (pthread_create(&thread, NULL, enum_watchdog,
                            (void *)(uintptr_t)generation) == 0) {
             pthread_detach(thread);
         } else {
-            synthesize_terminal_enumerated();
+            maybe_synthesize_enumerated(generation);
         }
     }
-    return ret;
+    return 0;
 }
 
-static void synthesize_canceled_error(int generation) {
+static void maybe_synthesize_canceled_error(uint32_t generation) {
     fingerprint_msg_t msg;
+    fingerprint_notify_t notify = NULL;
+    bool synthesize = false;
 
-    if (generation != g_op_generation || !g_op_in_progress ||
-        g_op_error_seen || g_service_notify == NULL) {
-        return;
-    }
     memset(&msg, 0, sizeof(msg));
     msg.type = FINGERPRINT_ERROR;
     msg.data.error = FINGERPRINT_ERROR_CANCELED;
-    ALOGW("Vendor HAL sent no FINGERPRINT_ERROR_CANCELED after cancel(); "
-          "synthesizing one");
-    g_op_error_seen = 1;
-    g_op_in_progress = 0;
-    g_op_suppress = 1;
-    g_service_notify(&msg);
+
+    pthread_mutex_lock(&g_lock);
+    if (generation == g_state.op_generation &&
+        g_state.op_in_progress && !g_state.op_error_seen &&
+        !g_state.cancel_synth_fired && g_state.service_notify != NULL) {
+        g_state.op_error_seen = true;
+        g_state.op_in_progress = false;
+        g_state.op_suppress = true;
+        g_state.cancel_watch_armed = false;
+        g_state.cancel_synth_fired = true;
+        ++g_state.op_generation;
+        notify = g_state.service_notify;
+        synthesize = true;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    if (synthesize) {
+        ALOGW("Vendor HAL sent no FINGERPRINT_ERROR_CANCELED after cancel(); "
+              "synthesizing one");
+        notify(&msg);
+    }
 }
 
 static void *cancel_watchdog(void *arg) {
-    int generation = (int)(uintptr_t)arg;
+    uint32_t generation = (uint32_t)(uintptr_t)arg;
 
-    /* Grace period for vendors that deliver the cancel error
-     * asynchronously from their own thread after cancel() returns.  The
-     * Egis cancel is synchronous (it waits for the enroll task to end),
-     * so if no error has arrived by the time it returns, none is coming;
-     * this only keeps the synthesis from racing a hypothetical
-     * asynchronous vendor error. */
-    usleep(250 * 1000);
-    synthesize_canceled_error(generation);
+    /* Grace period for a vendor that reports cancellation from its own
+     * thread after cancel() returns. */
+    usleep(CANCEL_SYNTH_DELAY_US);
+    maybe_synthesize_canceled_error(generation);
     return NULL;
 }
 
-static int shim_enroll(fingerprint_device_t *dev, const hw_auth_token_t *hat,
-                       uint32_t gid, uint32_t timeout_sec) {
-    int ret;
+static int shim_enroll(fingerprint_device_t *dev,
+                       const hw_auth_token_t *hat, uint32_t gid,
+                       uint32_t timeout_sec) {
     (void)dev;
 
-    begin_operation();
-    ret = g_vendor_enroll(g_vendor_dev, hat, gid, timeout_sec);
+    fingerprint_device_t *vendor_dev;
+    int (*vendor_enroll)(fingerprint_device_t *, const hw_auth_token_t *,
+                        uint32_t, uint32_t);
+    uint32_t generation;
+
+    pthread_mutex_lock(&g_lock);
+    vendor_dev = g_state.vendor_dev;
+    vendor_enroll = g_state.vendor_enroll;
+    if (vendor_dev == NULL || vendor_enroll == NULL) {
+        pthread_mutex_unlock(&g_lock);
+        return -ENOSYS;
+    }
+    begin_operation_locked();
+    generation = g_state.op_generation;
+    pthread_mutex_unlock(&g_lock);
+
+    int ret = vendor_enroll(vendor_dev, hat, gid, timeout_sec);
     if (ret != 0) {
-        g_op_in_progress = 0;
+        pthread_mutex_lock(&g_lock);
+        abort_operation_locked(generation);
+        pthread_mutex_unlock(&g_lock);
     }
     return ret;
 }
 
-static int shim_authenticate(fingerprint_device_t *dev, uint64_t operation_id,
-                             uint32_t gid) {
-    int ret;
+static int shim_authenticate(fingerprint_device_t *dev,
+                             uint64_t operation_id, uint32_t gid) {
     (void)dev;
 
-    begin_operation();
-    ret = g_vendor_authenticate(g_vendor_dev, operation_id, gid);
+    fingerprint_device_t *vendor_dev;
+    int (*vendor_authenticate)(fingerprint_device_t *, uint64_t, uint32_t);
+    uint32_t generation;
+
+    pthread_mutex_lock(&g_lock);
+    vendor_dev = g_state.vendor_dev;
+    vendor_authenticate = g_state.vendor_authenticate;
+    if (vendor_dev == NULL || vendor_authenticate == NULL) {
+        pthread_mutex_unlock(&g_lock);
+        return -ENOSYS;
+    }
+    begin_operation_locked();
+    generation = g_state.op_generation;
+    pthread_mutex_unlock(&g_lock);
+
+    int ret = vendor_authenticate(vendor_dev, operation_id, gid);
     if (ret != 0) {
-        g_op_in_progress = 0;
+        pthread_mutex_lock(&g_lock);
+        abort_operation_locked(generation);
+        pthread_mutex_unlock(&g_lock);
     }
     return ret;
 }
 
 static int shim_cancel(fingerprint_device_t *dev) {
-    int ret;
     (void)dev;
 
-    capture_service_notify();
-    ret = g_vendor_cancel(g_vendor_dev);
-    if (ret == 0 && g_op_in_progress && !g_op_error_seen &&
-        g_service_notify != NULL) {
-        pthread_t thread;
+    fingerprint_device_t *vendor_dev;
+    int (*vendor_cancel)(fingerprint_device_t *);
+    uint32_t generation;
 
+    pthread_mutex_lock(&g_lock);
+    capture_service_notify_locked();
+    vendor_dev = g_state.vendor_dev;
+    vendor_cancel = g_state.vendor_cancel;
+    generation = g_state.op_generation;
+    pthread_mutex_unlock(&g_lock);
+
+    if (vendor_dev == NULL || vendor_cancel == NULL) {
+        return -ENOSYS;
+    }
+
+    int ret = vendor_cancel(vendor_dev);
+    if (ret != 0) {
+        return ret;
+    }
+
+    bool arm = false;
+    pthread_mutex_lock(&g_lock);
+    if (generation == g_state.op_generation && g_state.op_in_progress &&
+        !g_state.op_error_seen && !g_state.cancel_synth_fired &&
+        g_state.service_notify != NULL && !g_state.cancel_watch_armed) {
+        g_state.cancel_watch_armed = true;
+        arm = true;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    if (arm) {
+        pthread_t thread;
         if (pthread_create(&thread, NULL, cancel_watchdog,
-                           (void *)(uintptr_t)g_op_generation) == 0) {
+                           (void *)(uintptr_t)generation) == 0) {
             pthread_detach(thread);
         } else {
-            synthesize_canceled_error(g_op_generation);
+            maybe_synthesize_canceled_error(generation);
         }
+    }
+    return 0;
+}
+
+static int shim_close(hw_device_t *hwdev) {
+    if (hwdev == NULL) {
+        return -EINVAL;
+    }
+
+    fingerprint_device_t *dev = (fingerprint_device_t *)hwdev;
+    int (*vendor_close)(hw_device_t *) = NULL;
+    void *vendor_handle = NULL;
+    bool matched = false;
+
+    pthread_mutex_lock(&g_lock);
+    if (g_state.vendor_dev == dev) {
+        matched = true;
+        vendor_close = g_state.vendor_close;
+        vendor_handle = g_state.vendor_handle;
+
+        /* Invalidate pending watchdog threads and stop forwarding callbacks
+         * before the vendor device goes away. */
+        ++g_state.op_generation;
+        ++g_state.enum_generation;
+        g_state.active = false;
+        g_state.vendor_dev = NULL;
+        g_state.vendor_handle = NULL;
+        g_state.vendor_close = NULL;
+        g_state.vendor_set_notify = NULL;
+        g_state.vendor_enroll = NULL;
+        g_state.vendor_authenticate = NULL;
+        g_state.vendor_cancel = NULL;
+        g_state.vendor_enumerate = NULL;
+        g_state.service_notify = NULL;
+        g_state.op_in_progress = false;
+        g_state.op_error_seen = false;
+        g_state.op_suppress = false;
+        g_state.cancel_watch_armed = false;
+        g_state.cancel_synth_fired = false;
+        g_state.enum_terminal_seen = false;
+        g_state.enum_watch_armed = false;
+        g_state.enum_synth_fired = false;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    if (!matched) {
+        ALOGE("close called for an unknown fingerprint device");
+        return -EINVAL;
+    }
+
+    int ret = 0;
+    if (vendor_close != NULL) {
+        ret = vendor_close(hwdev);
+    }
+    if (ret == 0 && vendor_handle != NULL) {
+        dlclose(vendor_handle);
     }
     return ret;
 }
 
-static void install_vendor_workarounds(fingerprint_device_t *dev) {
-    g_vendor_dev = dev;
-    g_vendor_enumerate = dev->enumerate;
-    g_vendor_set_notify = dev->set_notify;
-    g_vendor_enroll = dev->enroll;
-    g_vendor_authenticate = dev->authenticate;
-    g_vendor_cancel = dev->cancel;
-    if (g_vendor_enumerate != NULL) {
-        dev->enumerate = shim_enumerate;
-    }
-    if (g_vendor_set_notify != NULL) {
-        dev->set_notify = shim_set_notify;
-    }
-    if (g_vendor_enroll != NULL) {
-        dev->enroll = shim_enroll;
-    }
-    if (g_vendor_authenticate != NULL) {
-        dev->authenticate = shim_authenticate;
-    }
-    if (g_vendor_cancel != NULL) {
-        dev->cancel = shim_cancel;
-    }
+static void install_vendor_workarounds_locked(fingerprint_device_t *dev,
+                                               void *vendor_handle) {
+    g_state.active = true;
+    g_state.vendor_dev = dev;
+    g_state.vendor_handle = vendor_handle;
+    g_state.vendor_close = dev->common.close;
+    g_state.vendor_set_notify = dev->set_notify;
+    g_state.vendor_enroll = dev->enroll;
+    g_state.vendor_authenticate = dev->authenticate;
+    g_state.vendor_cancel = dev->cancel;
+    g_state.vendor_enumerate = dev->enumerate;
+
+    dev->common.close = shim_close;
+    dev->set_notify = shim_set_notify;
+    dev->enroll = shim_enroll;
+    dev->authenticate = shim_authenticate;
+    dev->cancel = shim_cancel;
+    dev->enumerate = shim_enumerate;
+
+    g_state.service_notify = NULL;
+    ++g_state.op_generation;
+    g_state.op_in_progress = false;
+    g_state.op_error_seen = false;
+    g_state.op_suppress = false;
+    g_state.cancel_watch_armed = false;
+    g_state.cancel_synth_fired = false;
+    ++g_state.enum_generation;
+    g_state.enum_terminal_seen = false;
+    g_state.enum_watch_armed = false;
+    g_state.enum_synth_fired = false;
 }
 
 static int fingerprint_open(const hw_module_t *module, const char *id,
@@ -392,29 +635,32 @@ fingerprint_module_t HAL_MODULE_INFO_SYM = {
     },
 };
 
-static int vendor_module_path(char *path, size_t size, const char *module) {
-    int written;
-
+#ifndef FP_VENDOR_LIB_DIR
 #if defined(__LP64__)
-    written = snprintf(path, size, "/vendor/lib64/hw/%s.default.so", module);
+#define FP_VENDOR_LIB_DIR "/vendor/lib64/hw"
 #else
-    written = snprintf(path, size, "/vendor/lib/hw/%s.default.so", module);
+#define FP_VENDOR_LIB_DIR "/vendor/lib/hw"
 #endif
+#endif
+
+static int vendor_module_path(char *path, size_t size, const char *module) {
+    int written =
+            snprintf(path, size, "%s/%s.default.so", FP_VENDOR_LIB_DIR, module);
 
     if (written < 0 || (size_t)written >= size) {
         return -1;
     }
-
     return 0;
+}
+
+static void close_rejected_vendor_device(hw_device_t *device) {
+    if (device != NULL && device->close != NULL) {
+        device->close(device);
+    }
 }
 
 static int fingerprint_open(const hw_module_t *module, const char *id,
                             hw_device_t **device) {
-    size_t i;
-
-    /* AOSP 10's global base flags pass -Wunused-parameter with -Werror
-     * (seen in the failing CI build's clang command line). We do not
-     * need the module pointer: the vendor module is opened via dlopen. */
     (void)module;
 
     if (device == NULL) {
@@ -422,15 +668,25 @@ static int fingerprint_open(const hw_module_t *module, const char *id,
     }
     *device = NULL;
 
-    for (i = 0; i < FP_VENDOR_COUNT; i++) {
+    pthread_mutex_lock(&g_lock);
+    bool already_active = g_state.active;
+    pthread_mutex_unlock(&g_lock);
+    if (already_active) {
+        ALOGE("Fingerprint shim is already open");
+        return -EBUSY;
+    }
+
+    for (size_t i = 0; i < FP_VENDOR_COUNT; ++i) {
         const struct fp_vendor *vendor = &kFpVendors[i];
         const hw_module_t *real_module;
         char path[256];
         void *handle;
+        hw_device_t *opened = NULL;
         int err;
 
         if (vendor_module_path(path, sizeof(path), vendor->module) != 0) {
-            ALOGE("Fingerprint module path for %s is too long", vendor->module);
+            ALOGE("Fingerprint module path for %s is too long",
+                  vendor->module);
             continue;
         }
 
@@ -440,17 +696,18 @@ static int fingerprint_open(const hw_module_t *module, const char *id,
             continue;
         }
 
-        real_module = (const hw_module_t *)dlsym(handle, HAL_MODULE_INFO_SYM_AS_STR);
+        real_module =
+                (const hw_module_t *)dlsym(handle, HAL_MODULE_INFO_SYM_AS_STR);
         if (real_module == NULL) {
-            ALOGE("Failed to find %s in %s: %s", HAL_MODULE_INFO_SYM_AS_STR, path,
-                  dlerror());
+            ALOGE("Failed to find %s in %s: %s", HAL_MODULE_INFO_SYM_AS_STR,
+                  path, dlerror());
             dlclose(handle);
             continue;
         }
 
-        /* The AOSP 2.1 service drives a fingerprint_device_t, so only accept
-         * 2.1 vendor modules (the stock service makes the same check). */
-        if (real_module->module_api_version != FINGERPRINT_MODULE_API_VERSION_2_1) {
+        /* The AOSP 2.1 service drives a fingerprint_device_t. */
+        if (real_module->module_api_version !=
+            FINGERPRINT_MODULE_API_VERSION_2_1) {
             ALOGE("%s is fingerprint HAL API 0x%x, need 0x%x", path,
                   (unsigned)real_module->module_api_version,
                   (unsigned)FINGERPRINT_MODULE_API_VERSION_2_1);
@@ -458,37 +715,51 @@ static int fingerprint_open(const hw_module_t *module, const char *id,
             continue;
         }
 
-        if (real_module->methods == NULL || real_module->methods->open == NULL) {
+        if (real_module->methods == NULL ||
+            real_module->methods->open == NULL) {
             ALOGE("%s (%s) has no open method", path, vendor->model);
             dlclose(handle);
             continue;
         }
 
         ALOGI("Trying %s (%s)", path, vendor->model);
-        err = real_module->methods->open(real_module, id, device);
-        if (err != 0) {
+        err = real_module->methods->open(real_module, id, &opened);
+        if (err != 0 || opened == NULL) {
             ALOGE("%s open failed: %d", path, err);
-            *device = NULL;
+            close_rejected_vendor_device(opened);
             dlclose(handle);
             continue;
         }
 
-        if (property_set(FP_VENDOR_PROP, vendor->name) != 0) {
-            ALOGW("Could not set %s=%s (non-fatal)", FP_VENDOR_PROP, vendor->name);
+        if (opened->version != FINGERPRINT_MODULE_API_VERSION_2_1) {
+            ALOGE("%s returned device version 0x%x, need 0x%x", path,
+                  (unsigned)opened->version,
+                  (unsigned)FINGERPRINT_MODULE_API_VERSION_2_1);
+            close_rejected_vendor_device(opened);
+            dlclose(handle);
+            continue;
         }
 
-        /* Install the callback workarounds on either backend.  Each is
-         * a no-op for a well-behaved vendor: Silead sends its terminal
-         * enumerated callback and its ERROR_CANCELED itself, so only
-         * the post-error suppression ever engages there; Egis needs
-         * the enumerated and cancel-error synthesis as well. */
-        install_vendor_workarounds((fingerprint_device_t *)*device);
+        fingerprint_device_t *fp_dev = (fingerprint_device_t *)opened;
+
+        pthread_mutex_lock(&g_lock);
+        if (g_state.active) {
+            pthread_mutex_unlock(&g_lock);
+            ALOGE("Fingerprint shim opened concurrently");
+            close_rejected_vendor_device(opened);
+            dlclose(handle);
+            return -EBUSY;
+        }
+        install_vendor_workarounds_locked(fp_dev, handle);
+        pthread_mutex_unlock(&g_lock);
+
+        if (property_set(FP_VENDOR_PROP, vendor->name) != 0) {
+            ALOGW("Could not set %s=%s (non-fatal)", FP_VENDOR_PROP,
+                  vendor->name);
+        }
 
         ALOGI("Forwarding fingerprint to %s (%s)", path, vendor->model);
-
-        /* Keep the vendor module loaded for the lifetime of the process; the
-         * AOSP fingerprint service is long-lived and the dlopen handle is not
-         * needed after the device is open. */
+        *device = opened;
         return 0;
     }
 
