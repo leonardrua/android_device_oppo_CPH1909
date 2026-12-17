@@ -6,37 +6,20 @@
 // "cannot locate symbol _ZN7android8hardware5audio4V2_08toStringENS2_6ResultE"
 // and audio-hal-2-0 restarts forever, leaving media.audio_policy unregistered.
 //
-// Only the symbol is needed (the HAL uses it for error strings); the rest of
-// the HIDL 2.0 interface still comes from the platform VNDK library.
+// Use the real generated audio@2.0 types header for the frozen Result enum
+// and string conversion, and export the old out-of-line symbol via an
+// asm-labelled wrapper (the generated header defines toString inline).
 
-#include <cstdint>
+#include <android/hardware/audio/2.0/types.h>
+
 #include <string>
 
-namespace android {
-namespace hardware {
-namespace audio {
-namespace V2_0 {
+#include <abi_export.h>
 
-enum Result : int32_t {
-    OK = 0,
-    NOT_FOUND = 1,
-    INVALID_ARGUMENT = 2,
-};
+ABI_EXPORT std::string audioResultToString(
+        ::android::hardware::audio::V2_0::Result result)
+        __asm__("_ZN7android8hardware5audio4V2_08toStringENS2_6ResultE");
 
-std::string toString(Result val) {
-    switch (val) {
-        case OK:
-            return "OK";
-        case NOT_FOUND:
-            return "NOT_FOUND";
-        case INVALID_ARGUMENT:
-            return "INVALID_ARGUMENT";
-        default:
-            return "UNKNOWN";
-    }
+std::string audioResultToString(::android::hardware::audio::V2_0::Result result) {
+    return ::android::hardware::audio::V2_0::toString(result);
 }
-
-}  // namespace V2_0
-}  // namespace audio
-}  // namespace hardware
-}  // namespace android

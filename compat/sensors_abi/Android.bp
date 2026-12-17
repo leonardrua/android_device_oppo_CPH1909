@@ -6,14 +6,13 @@
 
 cc_library_shared {
     name: "libsensor_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["sensors_abi.cpp"],
     shared_libs: [
+        "libutils",
+        "libc++",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

@@ -6,16 +6,15 @@
 
 cc_library_shared {
     name: "libvtservice_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["vtservice_abi.cpp"],
     shared_libs: [
+        "libcutils",
         "libdl",
+        "liblog",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }
 
@@ -23,15 +22,14 @@ cc_library_shared {
 // cannot see /vendor/lib. Provide the same soname in /system/lib.
 cc_library_shared {
     name: "libvtservice_abi_v28_system",
+    defaults: ["compat_abi_defaults"],
     stem: "libvtservice_abi_v28",
     compile_multilib: "both",
     srcs: ["vtservice_abi.cpp"],
     shared_libs: [
+        "libcutils",
         "libdl",
+        "liblog",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

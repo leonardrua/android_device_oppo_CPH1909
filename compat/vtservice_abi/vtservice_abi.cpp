@@ -1,40 +1,97 @@
-// Compatibility shim for the Android 8.1 MediaSource destructor thunk.
+// Compatibility shims for the Android 8.1 MTK ViLTE libraries.
 //
-// The 8.1 MTK ViLTE libraries (libsource.so, libsink.so,
-// libstagefright_wfd_mtk.so, libmtkavenhancements.so) were built when
-// MediaSource was a multiple-inheritance base at offset +4, so they import
-// the non-virtual thunk _ZThn4_N7android11MediaSourceD0Ev. Android 10's
-// libstagefright.so exports the real MediaSource deleting destructor but no
-// longer generates that thunk, so BIND_NOW fails and /system/bin/vtservice
-// cannot start.
-//
-// Resolve the real destructor at runtime (it lives in libstagefright, which
-// is already loaded in this process) and adjust `this` back by 4 bytes.
+// 1) The 8.1 MTK ViLTE libraries (libsource.so, libsink.so,
+//    libstagefright_wfd_mtk.so, libmtkavenhancements.so) were built when
+//    MediaSource inherited BnMediaSource, putting a BBinder secondary base at
+//    +4. They import the non-virtual destructor thunks
+//    _ZThn4_N7android11MediaSourceD{0,1}Ev. Android 10's libstagefright still
+//    exports the real MediaSource destructors but no longer generates those
+//    thunks. Resolve the real destructors at runtime and adjust `this` back by
+//    4 bytes (the legacy thunk contract).
+// 2) Android 10 no longer exports sp_report_stack_pointer() from libutils.
+//    AOSP reports this as a fatal sp<> misuse; do the same instead of silently
+//    returning.
+// 3) Android 10 does not export atrace_get_enabled_tags() from libcutils
+//    (it became an inline helper in cutils/trace.h). Implement the old
+//    out-of-line accessor against libcutils' real atrace state.
+
+#define LOG_TAG "vtservice_abi"
 
 #include <dlfcn.h>
+#include <stdint.h>
 
-// Complete-object destructor thunk: same behaviour as the deleting one on the
-// adjusted pointer. libsource.so/libsink.so import this form as well.
-extern "C" void _ZThn4_N7android11MediaSourceD1Ev(void* self) {
-    extern void _ZThn4_N7android11MediaSourceD0Ev(void*);
-    _ZThn4_N7android11MediaSourceD0Ev(self);
+#include <log/log.h>
+
+#include <abi_export.h>
+
+// Declarations from cutils/trace.h. Include the header would define an
+// incompatible static inline atrace_get_enabled_tags() in this TU, so
+// reference the exported state directly.
+extern "C" {
+void atrace_setup();
+extern uint64_t atrace_enabled_tags;
 }
 
-extern "C" void _ZThn4_N7android11MediaSourceD0Ev(void* self) {
-    using DeleteDtor = void (*)(void*);
-    static DeleteDtor real = reinterpret_cast<DeleteDtor>(
-            dlsym(RTLD_DEFAULT, "_ZN7android11MediaSourceD0Ev"));
-    if (real != nullptr) {
-        real(static_cast<char*>(self) - 4);
+namespace {
+
+using MediaSourceDtorFn = void (*)(void*);
+
+void* lookupMediaSourceDtor(const char* symbolName) {
+    void* symbol = dlsym(RTLD_DEFAULT, symbolName);
+    if (symbol != nullptr) {
+        return symbol;
     }
+
+    // Consumers normally link libstagefright.so, which is why RTLD_DEFAULT
+    // finds the destructor. Fall back to loading it if the caller did not.
+    static void* stagefrightHandle = []() -> void* {
+        void* handle = dlopen("libstagefright.so", RTLD_NOW | RTLD_NOLOAD);
+        if (handle == nullptr) {
+            handle = dlopen("libstagefright.so", RTLD_NOW);
+        }
+        return handle;
+    }();
+    if (stagefrightHandle == nullptr) {
+        ALOGE("Unable to open libstagefright.so: %s", dlerror());
+        return nullptr;
+    }
+    return dlsym(stagefrightHandle, symbolName);
 }
 
-// Android 10 removed these two debug/trace helpers from libutils/libcutils;
-// the kanged MT6765 ViLTE stack imports them. They only report an sp<> misuse
-// or return the enabled atrace tag mask, so no-ops are safe.
+void callMediaSourceDtor(void* self, const char* symbolName) {
+    if (self == nullptr) {
+        ALOGE("MediaSource destructor thunk called with null this");
+        return;
+    }
 
-extern "C" void _ZN7android23sp_report_stack_pointerEv() {}
+    auto dtor = reinterpret_cast<MediaSourceDtorFn>(lookupMediaSourceDtor(symbolName));
+    if (dtor == nullptr) {
+        LOG_ALWAYS_FATAL("Unable to resolve %s", symbolName);
+    }
+    dtor(static_cast<char*>(self) - 4);
+}
 
-extern "C" unsigned long long atrace_get_enabled_tags() {
-    return 0;  // tracing disabled
+}  // namespace
+
+extern "C" ABI_EXPORT void* _ZThn4_N7android11MediaSourceD1Ev(void* self) {
+    callMediaSourceDtor(self, "_ZN7android11MediaSourceD1Ev");
+    return self == nullptr ? nullptr : static_cast<char*>(self) - 4;
+}
+
+extern "C" ABI_EXPORT void* _ZThn4_N7android11MediaSourceD0Ev(void* self) {
+    callMediaSourceDtor(self, "_ZN7android11MediaSourceD0Ev");
+    return self == nullptr ? nullptr : static_cast<char*>(self) - 4;
+}
+
+namespace android {
+
+ABI_EXPORT void sp_report_stack_pointer() {
+    LOG_ALWAYS_FATAL("sp<> constructed with stack pointer argument");
+}
+
+}  // namespace android
+
+extern "C" ABI_EXPORT uint64_t atrace_get_enabled_tags() {
+    atrace_setup();
+    return __atomic_load_n(&atrace_enabled_tags, __ATOMIC_RELAXED);
 }

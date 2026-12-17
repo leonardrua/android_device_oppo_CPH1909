@@ -11,18 +11,16 @@
 
 cc_library_shared {
     name: "libshim_showlogo",
+    defaults: ["compat_abi_defaults"],
     compile_multilib: "32",
     srcs: ["libshim_showlogo.cpp"],
     shared_libs: [
         "libgui",
         "libui",
         "libutils",
+        "libdl",
+        "liblog",
         "libc++",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-unused-parameter",
     ],
 }

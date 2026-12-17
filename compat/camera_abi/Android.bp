@@ -6,17 +6,15 @@
 
 cc_library_shared {
     name: "libcamera_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["camera_abi.cpp"],
     shared_libs: [
+        "android.hardware.camera.device@3.2",
+        "libhidlbase",
         "libui",
         "libc++",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-unused-parameter",
     ],
 }

@@ -348,25 +348,33 @@ version scripts. `compat/` provides small source-built replacement libraries
 for them (linked via `patchelf --add-needed` where needed, or shipped at the
 stock `/system` paths where the consumer is a system binary):
 
-* `libaudio_abi_v28` — `audio::V2_0::toString(Result)` helper dropped from
-  the Android 10 audio VNDK lib.
+* `libaudio_abi_v28` — `audio::V2_0::toString(Result)` using the real
+  audio@2.0 enum (the helper was dropped from the Android 10 audio VNDK
+  library), plus the 8.1 `HidlUtils` conversions.
 * `libbase_compat` — `android::base` `string_view` `StartsWith`/`EndsWith`
-  overloads for processes that load both `libbase-v28.so` and Android 10
-  VNDK-SP libraries.
-* `libcamera_abi_v28` — camera HIDL `toString()` helpers, the old
-  `GraphicBufferMapper::lock()`/`GraphicBuffer::lock()` signatures, and
-  `Fence::~Fence()` (see *Hardware video decode crash*).
-* `libims_abi_v28` (+ `_system`) — stagefright `HTTPBase` socket-tagging
-  no-ops for the 8.1 IMS stack.
-* `libradio_abi_v28` — radio HIDL `operator==`/`toString()` helpers the 8.1
-  RIL imports.
-* `libsensor_abi_v28` — `AppOpsManager` stubs for the vendor copy of
-  `libsensor.so`.
+  overloads matching AOSP for processes that load both `libbase-v28.so` and
+  Android 10 VNDK-SP libraries.
+* `libcamera_abi_v28` — real camera@3.2/hidl-base `toString()` helpers, old
+  `GraphicBufferMapper::lock()`/`GraphicBuffer::lock()` forwarding to libui,
+  and `Fence::~Fence()` (see *Hardware video decode crash*).
+* `libims_abi_v28` (+ `_system`) — stagefright `HTTPBase` socket tagging
+  forwarded to `libnetd_client.so` (`tagSocket`/`untagSocket`) with fd
+  validation and failure logging.
+* `libradio_abi_v28` — real radio@1.0 `operator==`/`!=` and `toString()`
+  helpers the 8.1 RIL imports.
+* `libsensor_abi_v28` — real `AppOpsManager` constructor layout and the full
+  Android 10 static permission→op map for the vendor copy of `libsensor.so`.
 * `libvtservice_abi_v28` (+ `_system`) — the old `MediaSource` non-virtual
-  destructor thunk for the 8.1 ViLTE libraries.
-* `libwifi_abi_v28` — the wifi HIDL `toString()` helper dropped in Android 10.
+  destructor thunks forwarding to libstagefright, plus real `sp` misuse
+  reporting and libcutils-backed `atrace_get_enabled_tags()` for the 8.1
+  ViLTE libraries.
+* `libwifi_abi_v28` — the wifi HIDL `toString()` helper in the generated
+  descriptor/`isRemote()` format (with a null guard).
 * `libshim_showlogo` (system namespace) — SurfaceFlinger API forwards for the
-  KPOC charger blobs.
+  KPOC charger blobs: `LayerMetadata`-based surface creation, batched legacy
+  transactions, 8.1-size `DisplayInfo` copy wrapper, internal display token,
+  and `Fence::~Fence()`. See `compat/README.md` for the shared build rules and
+  per-library details.
 
 ### VINTF
 

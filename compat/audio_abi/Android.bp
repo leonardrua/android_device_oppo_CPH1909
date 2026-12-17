@@ -6,6 +6,7 @@
 
 cc_library_shared {
     name: "libaudio_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: [
@@ -14,6 +15,7 @@ cc_library_shared {
     ],
     local_include_dirs: ["."],
     shared_libs: [
+        "android.hardware.audio@2.0",
         "android.hardware.audio.common@2.0",
         "libhidlbase",
         "liblog",
@@ -24,9 +26,5 @@ cc_library_shared {
     include_dirs: [
         "system/media/audio/include",
         "hardware/libhardware/include",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

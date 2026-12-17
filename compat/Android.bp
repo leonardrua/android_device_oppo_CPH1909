@@ -1,0 +1,31 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Shared build settings for all compat/ ABI shims.
+//
+// Every shim compiles with hidden default visibility and marks only the
+// symbols required by the stock 8.1 blobs with ABI_EXPORT. This keeps
+// helper functions and C++ implementation details out of the dynamic
+// symbol table while preserving every symbol the blobs import.
+cc_defaults {
+    name: "compat_abi_defaults",
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-fvisibility=hidden",
+    ],
+    header_libs: [
+        "libcompat_abi_headers",
+    ],
+}
+
+cc_library_headers {
+    name: "libcompat_abi_headers",
+    vendor_available: true,
+    export_include_dirs: [
+        "include",
+    ],
+}

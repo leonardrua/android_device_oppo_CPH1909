@@ -6,15 +6,12 @@
 
 cc_library_shared {
     name: "libbase_compat",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["base_compat.cpp"],
     shared_libs: [
         "libc++",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

@@ -6,16 +6,13 @@
 
 cc_library_shared {
     name: "libwifi_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["wifi_abi.cpp"],
     shared_libs: [
+        "android.hardware.wifi@1.0",
         "libc++",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-unused-parameter",
     ],
 }

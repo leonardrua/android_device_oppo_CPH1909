@@ -19,6 +19,8 @@
 
 #include <memory>
 
+#include <abi_export.h>
+
 #include <android/hardware/audio/common/2.0/types.h>
 #include <system/audio.h>
 
@@ -33,7 +35,7 @@ using ::android::hardware::hidl_vec;
 
 namespace android {
 
-class HidlUtils {
+class ABI_EXPORT HidlUtils {
   public:
     static void audioConfigFromHal(const audio_config_t& halConfig, AudioConfig* config);
     static void audioConfigToHal(const AudioConfig& config, audio_config_t* halConfig);

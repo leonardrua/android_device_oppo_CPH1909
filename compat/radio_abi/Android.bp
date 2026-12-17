@@ -6,16 +6,14 @@
 
 cc_library_shared {
     name: "libradio_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["radio_abi.cpp"],
     shared_libs: [
+        "android.hardware.radio@1.0",
         "libhidlbase",
         "libc++",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

@@ -6,29 +6,27 @@
 
 cc_library_shared {
     name: "libims_abi_v28",
+    defaults: ["compat_abi_defaults"],
     proprietary: true,
     compile_multilib: "both",
     srcs: ["ims_abi.cpp"],
     shared_libs: [
+        "libdl",
+        "liblog",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }
 
 // libimsma_socketwrapper.so is a /system/lib blob; give it a system-side copy.
 cc_library_shared {
     name: "libims_abi_v28_system",
+    defaults: ["compat_abi_defaults"],
     stem: "libims_abi_v28",
     compile_multilib: "both",
     srcs: ["ims_abi.cpp"],
     shared_libs: [
+        "libdl",
+        "liblog",
         "libc",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }
