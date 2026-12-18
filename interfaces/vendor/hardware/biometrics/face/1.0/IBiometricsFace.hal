@@ -29,33 +29,43 @@ import types;
 
 interface IBiometricsFace {
 
-    /* 1 */
+    /* 1 — gid must match the active group set by setActiveGroup() (except the
+     * vendor test group 999). arg3 has no discovered caller meaning; the shim
+     * passes 0. */
     authenticate(uint64_t operationId, uint32_t gid, uint32_t arg3)
         generates (RequestStatus status);
 
-    /* 2 */
+    /* 2 — stock calls face_cancel()/face_hal_goto_idle()/resume(); the worker
+     * cancellation paths do not emit onError(CANCELED). */
     cancelAuthentication() generates (RequestStatus status);
 
-    /* 3 — hat is a fixed 69-byte array (hidl_array<uint8_t, 69>) */
+    /* 3 — hat is a fixed 69-byte gatekeeper HAT; gid must match the active
+     * group. */
     enroll(uint8_t[69] hat, uint32_t gid, uint32_t timeoutSec)
         generates (RequestStatus status);
 
-    /* 4 */
+    /* 4 — same face_cancel() path as cancelAuthentication(). */
     cancelEnrollment() generates (RequestStatus status);
 
     /* 5 */
     preEnroll() generates (uint64_t challenge);
 
-    /* 6 */
+    /* 6 — gid must match the active group; the stock implementation stores fid
+     * (face_hal+40) but do_remove removes the single user template database
+     * without consulting it. */
     remove(uint32_t gid, uint32_t fid) generates (RequestStatus status);
 
-    /* 7 */
+    /* 7 — reads cached face_hal+48/+52 (likely 0; no writes were found). */
     getAuthenticatorId() generates (uint64_t authenticatorId);
 
-    /* 8 */
+    /* 8 — validates/loads storePath + "/user.db", stores the active gid and
+     * runs face_hal_goto_idle(). */
     setActiveGroup(uint32_t gid, string storePath) generates (RequestStatus status);
 
-    /* 9 */
+    /* 9 — stores clientCallback in face_hidl+8 and returns the face_hidl
+     * pointer as deviceId. When arg2 (modelInit) is true, additionally runs
+     * Hypnus::setAction(12, 1000) and
+     * SenseTimeEngine::notifyRecognitionStateChanged(2). */
     setNotify(IBiometricsFaceClientCallback clientCallback, bool arg2)
         generates (uint64_t deviceId);
 
@@ -68,7 +78,11 @@ interface IBiometricsFace {
     /* 12 */
     cancelCommand(uint32_t command) generates (RequestStatus status);
 
-    /* 13 */
+    /* 13 — stock face_hidl::get(gid) only logs and returns SYS_OK without
+     * invoking onEnumerate. tools/patch-face-service.py replaces it with a
+     * Thumb routine returning face_hidl::getEnrolledFaceCount() in the
+     * RequestStatus value slot: non-negative = enrolled template count,
+     * negative = RequestStatus error. */
     get(uint32_t gid) generates (RequestStatus status);
 
     /* 14 */

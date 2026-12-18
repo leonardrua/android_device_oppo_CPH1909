@@ -93,10 +93,12 @@ machinery rather than from the notes above:
   value order) prove the table is emitted in declaration order. `types.hal` was
   corrected accordingly; get this wrong and the regenerated hash changes even
   though every numeric value and the wire ABI are identical.
-* **The service's own forwarding** is null-safe: `face_hidl::notifyInitFinished`
-  calls `IFaceHalService::getService("default", true)` and branches on the
-  result, logging `"service  NULL"` and returning when the ColorOS framework
-  service is absent. It does not abort.
+* **The service's other optional ColorOS dependency lookup** is null-safe:
+  `face_hidl::notifyInitFinished` calls
+  `IFaceHalService::getService("default", true)` and branches on the result,
+  logging `"service  NULL"` and returning when the ColorOS framework service
+  is absent. (This is separate from the unchecked callback `sp` in
+  `face_hidl::on_error`, which is fixed by `tools/patch-face-service.py`.)
 
 ## The hash is SHA-256 of the `.hal` source file
 
@@ -118,6 +120,58 @@ strings. The hash is only used by `IServiceManager::listByInterface`. So the
 reconstructed library built from `Android.bp` here connects to the stock
 vendor service by name even though its `getHashChain()` reports a different
 digest.
+
+## Stock service behaviour verified from the binary (and shim adaptations)
+
+The stock service binary (`vendor/bin/hw/vendor.oppo.hardware.biometrics.face@1.0-service`,
+32-bit Thumb-2, stock md5 `5efc18389f52514d9e77a4cef60f727e`) was
+disassembled with its `.gnu_debugdata` mini-symbols. The shim
+(`biometrics/face/`) and `tools/patch-face-service.py` rely on these verified
+facts:
+
+* `face_hidl::setNotify(callback, modelInit)` stores the HIDL callback `sp` at
+  `face_hidl+8`, returns the `face_hidl*` pointer as its device id, and when
+  `modelInit == true` runs `Hypnus::setAction(12, 1000)` plus
+  `SenseTimeEngine::notifyRecognitionStateChanged(2)`. The shim passes `true`
+  and exposes its own stable AOSP device id instead of that pointer.
+* `face_hidl::setActiveGroup(gid, storePath)` validates and loads
+  `storePath + "/user.db"`, stores the active gid and calls
+  `face_hal_goto_idle()`. `enroll`/`authenticate`/`remove` reject a gid that
+  does not match the active group (except test gid 999).
+* Stock `face_hidl::get(gid)` (offset `0x8774`) is only a log statement
+  (`"get, type = %d %d"`) returning `SYS_OK`; it never calls `onEnumerate`.
+  The internal `face_hidl::getEnrolledFaceCount()` (entry `0x7944`) calls
+  `face_get_enrolled_count()` -> `face_tee_get_template_num()` and returns the
+  template count, but is not in the vendor HIDL interface.
+  `tools/patch-face-service.py` replaces `get()` with a 32-byte Thumb routine
+  that returns `getEnrolledFaceCount(this)` in the `Return<RequestStatus>`
+  value slot (`+24`), padding the remaining old bytes to the 120-byte function
+  extent with `nop`s. Non-negative values are the enrolled count; negative
+  values keep their `RequestStatus` error meaning.
+* `face_hidl::on_error` (offset `0x6b88`) dereferences `face_hidl+8` (the HIDL
+  client callback `sp`, not a ColorOS `IFaceHalService` pointer) without a
+  null check. Before the first `setNotify()` or after a callback is cleared,
+  that pointer is NULL and the stock service SIGSEGVs on the first error.
+  `tools/patch-face-service.py` replaces the 2-byte `movs r3, #0` at
+  `0x6bbe` with `cbz r1, 0x6be0` (epilogue); the same script is idempotent
+  and also applies the `get()` patch.
+* Callback semantics (also documented in `IBiometricsFaceClientCallback.hal`):
+  `onEnrollResult` always reports `faceId = 0`; `onRemoved` always reports
+  `faceId = 0`; `onAuthenticated` reports `faceId = 0` on a failed match and
+  non-zero on success, its `uint32` token argument is retry/score metadata
+  (`face_hidl+48`), and the trailing `vec<uint8_t>` is the 69-byte gatekeeper
+  HAT. The AOSP shim normalizes the single stock template to face id 1 (AOSP
+  reserves 0 for no template), preserves the `faceId == 0` failure distinction
+  on authentication, and synthesizes `onEnumerate`, cancel `onError(CANCELED)`
+  and user-change `onLockoutChanged(0)`.
+* `face_hidl::getAuthenticatorId()` reads cached `face_hal+48/+52` with no
+  discovered writes (likely 0). `face_hidl::getEnrollmentTotalTimes()` returns
+  the constant 5. Neither is used by the AOSP shim except pass-through of
+  `getAuthenticatorId()`.
+* Both `cancelAuthentication()` and `cancelEnrollment()` call
+  `face_cancel()` -> `face_hal_goto_idle()`/`face_hal_resume()`. The worker
+  cancellation paths observed in `do_enroll`/`do_identify` return without
+  emitting `onError(CANCELED)`, which is why the shim synthesizes it.
 
 ## Remaining uncertainties (affect source hash, not wire ABI)
 

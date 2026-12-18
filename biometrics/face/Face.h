@@ -5,8 +5,9 @@
  *
  * android.hardware.biometrics.face@1.0 implementation for the OPPO CPH1909.
  *
- * Face is a pure pass-through onto OppoFaceHal, which owns the forwarding to
- * the OPPO vendor face backend. See OppoFaceHal.h; that backend is enabled.
+ * Face is a thin AOSP interface pass-through onto OppoFaceHal, which owns all
+ * session state and the forwarding to the OPPO vendor face backend. See
+ * OppoFaceHal.h and OppoFaceCallback.h.
  */
 
 #ifndef ANDROID_HARDWARE_BIOMETRICS_FACE_V1_0_FACE_H
@@ -55,8 +56,6 @@ class Face : public IBiometricsFace {
 
   private:
     std::unique_ptr<OppoFaceHal> mOppo;
-    sp<IBiometricsFaceClientCallback> mClientCallback;
-    int32_t mUserId;
 };
 
 }  // namespace implementation

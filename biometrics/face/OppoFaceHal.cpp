@@ -5,15 +5,18 @@
  *
  * Forwarding implementation of the OPPO face boundary.
  *
- * See OppoFaceHal.h for the rationale, the vendor-interface provenance and the
- * per-operation mapping. Every AOSP face@1.0 call is translated onto the stock
+ * Every AOSP face@1.0 call is translated onto the stock
  * vendor.oppo.hardware.biometrics.face@1.0 interface reconstructed under
- * interfaces/vendor/hardware/biometrics/face/1.0/, and the vendor callback
- * is relayed back to the AOSP
- * callback through OppoFaceCallback below.
+ * interfaces/vendor/hardware/biometrics/face/1.0/, and vendor callbacks are
+ * adapted back to the AOSP callback by OppoFaceCallback.
  *
- * The vendor mapping is reverse-engineered and UNVERIFIED. Where there is no
- * faithful vendor equivalent the call intentionally reports
+ * The stock vendor service binary is patched by
+ * tools/patch-face-service.py:
+ *   - face_hidl::on_error gets a null-check for its callback sp;
+ *   - face_hidl::get() returns the enrolled template count from
+ *     face_hidl::getEnrolledFaceCount() instead of being a logging stub.
+ *
+ * Where there is no faithful vendor equivalent the call intentionally reports
  * OPERATION_NOT_SUPPORTED instead of guessing.
  */
 
@@ -23,13 +26,11 @@
 
 #include <inttypes.h>
 #include <log/log.h>
-#include <pthread.h>
-#include <unistd.h>
 
 #include <algorithm>
-#include <atomic>
-#include <cerrno>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 
 namespace android {
 namespace hardware {
@@ -42,7 +43,6 @@ using ::android::hardware::hidl_array;
 using ::android::hardware::hidl_string;
 using ::android::hardware::hidl_vec;
 using ::android::hardware::Return;
-using ::android::hardware::Void;
 
 namespace {
 
@@ -50,8 +50,8 @@ namespace {
 constexpr const char* kOppoFaceServiceName =
         "vendor.oppo.hardware.biometrics.face@1.0::IBiometricsFace";
 
-/* The vendor enroll() takes a fixed-size HAT array; AOSP takes a variable
- * vec<uint8_t>. The AOSP face HAL sizes its HAT to fit a gatekeeper HMAC. */
+/* The vendor enroll() takes a fixed-size HAT array (69 bytes); AOSP takes a
+ * variable vec<uint8_t>. */
 constexpr size_t kHatSize = 69;
 
 OptionalUint64 optU64(Status status, uint64_t value) {
@@ -69,7 +69,9 @@ OptionalBool optBool(Status status, bool value) {
 }
 
 /* Vendor RequestStatus is a Linux-errno-like int32_t; AOSP Status is a small
- * uint32_t enum. Only the meanings that clearly overlap are mapped. */
+ * uint32_t enum. Note that the patched vendor get() overloads its return with
+ * a non-negative template count, which callers of enumerate() interpret
+ * directly rather than through this function. */
 Status toAospStatus(vface::RequestStatus status) {
     switch (status) {
         case vface::RequestStatus::SYS_OK:
@@ -80,67 +82,6 @@ Status toAospStatus(vface::RequestStatus status) {
             return Status::NOT_ENROLLED;
         default:
             return Status::INTERNAL_ERROR;
-    }
-}
-
-/* Vendor acquired-info -> AOSP acquired-info. The two enums do not share a
- * numbering; this is an approximate correspondence. Anything not clearly
- * equivalent is reported as VENDOR with the raw vendor value as vendorCode. */
-FaceAcquiredInfo toAospAcquired(vface::FaceAcquiredInfo info, int32_t* vendorCode) {
-    *vendorCode = 0;
-    switch (info) {
-        case vface::FaceAcquiredInfo::ACQUIRED_GOOD:
-            return FaceAcquiredInfo::GOOD;
-        case vface::FaceAcquiredInfo::ACQUIRED_INSUFFICIENT:
-            return FaceAcquiredInfo::INSUFFICIENT;
-        case vface::FaceAcquiredInfo::ACQUIRED_IMAGER_DIRTY:
-            return FaceAcquiredInfo::SENSOR_DIRTY;
-        case vface::FaceAcquiredInfo::ACQUIRED_FAR_FACE:
-            return FaceAcquiredInfo::TOO_FAR;
-        case vface::FaceAcquiredInfo::ACQUIRED_NEAR_FACE:
-            return FaceAcquiredInfo::TOO_CLOSE;
-        case vface::FaceAcquiredInfo::ACQUIRED_NO_FACE:
-            return FaceAcquiredInfo::NOT_DETECTED;
-        case vface::FaceAcquiredInfo::ACQUIRED_DARK:
-            return FaceAcquiredInfo::TOO_DARK;
-        case vface::FaceAcquiredInfo::ACQUIRED_BRIGHT:
-            return FaceAcquiredInfo::TOO_BRIGHT;
-        case vface::FaceAcquiredInfo::ACQUIRED_SHIFTING:
-            return FaceAcquiredInfo::TOO_MUCH_MOTION;
-        case vface::FaceAcquiredInfo::ACQUIRED_LEFT:
-            return FaceAcquiredInfo::FACE_TOO_LEFT;
-        case vface::FaceAcquiredInfo::ACQUIRED_RIGHT:
-            return FaceAcquiredInfo::FACE_TOO_RIGHT;
-        case vface::FaceAcquiredInfo::ACQUIRED_UP:
-            return FaceAcquiredInfo::FACE_TOO_HIGH;
-        case vface::FaceAcquiredInfo::ACQUIRED_DOWN:
-            return FaceAcquiredInfo::FACE_TOO_LOW;
-        default:
-            *vendorCode = static_cast<int32_t>(info);
-            return FaceAcquiredInfo::VENDOR;
-    }
-}
-
-/* Vendor error -> AOSP error. Values 1..6 line up by meaning; anything else is
- * reported as VENDOR with the raw vendor value as vendorCode. */
-FaceError toAospError(vface::FaceError error, int32_t* vendorCode) {
-    *vendorCode = 0;
-    switch (error) {
-        case vface::FaceError::ERROR_HW_UNAVAILABLE:
-            return FaceError::HW_UNAVAILABLE;
-        case vface::FaceError::ERROR_UNABLE_TO_PROCESS:
-            return FaceError::UNABLE_TO_PROCESS;
-        case vface::FaceError::ERROR_TIMEOUT:
-            return FaceError::TIMEOUT;
-        case vface::FaceError::ERROR_NO_SPACE:
-            return FaceError::NO_SPACE;
-        case vface::FaceError::ERROR_CANCELED:
-            return FaceError::CANCELED;
-        case vface::FaceError::ERROR_UNABLE_TO_REMOVE:
-            return FaceError::UNABLE_TO_REMOVE;
-        default:
-            *vendorCode = static_cast<int32_t>(error);
-            return FaceError::VENDOR;
     }
 }
 
@@ -158,283 +99,207 @@ bool transportOk(const Return<T>& ret, const char* what) {
     return false;
 }
 
+bool sameString(const hidl_string& a, const hidl_string& b) {
+    return strcmp(a.c_str(), b.c_str()) == 0;
+}
+
 }  // namespace
 
-/*
- * The AOSP client callback type. It must be spelled out in full because inside
- * OppoFaceCallback the unqualified name IBiometricsFaceClientCallback resolves
- * to the inherited *vendor* interface (a base class's injected-class-name),
- * which would silently wire the adapter to the wrong (vendor) interface. The
- * Realme RMX1801 fingerprint proxy fully qualifies for the same reason.
- */
-using AospFaceClientCallback =
-        ::android::hardware::biometrics::face::V1_0::IBiometricsFaceClientCallback;
-
-/*
- * Relay for the stock vendor IBiometricsFaceClientCallback. The vendor service
- * calls these on its own binder thread; each is translated to the matching
- * AOSP callback registered by setNotify().
- *
- * UNVERIFIED: the vendor callback interface is a reconstruction, so both the
- * argument semantics (e.g. whether the vendor "groupId" is the AOSP userId,
- * and whether the vendor "hat" is the AOSP token) and the oneway-ness are
- * best-effort. Methods with no AOSP counterpart are logged and dropped.
- */
-class OppoFaceCallback : public vface::IBiometricsFaceClientCallback {
-  public:
-    OppoFaceCallback(const sp<AospFaceClientCallback>& clientCallback, int32_t userId)
-        : mClientCallback(clientCallback), mUserId(userId) {}
-
-    void setUserId(int32_t userId) { mUserId = userId; }
-
-    Return<void> onEnrollResult(uint64_t deviceId, uint32_t faceId, uint32_t groupId,
-                                uint32_t remaining) override {
-        ALOGI("onEnrollResult deviceId=%" PRIu64 " faceId=%u groupId=%u remaining=%u", deviceId,
-              faceId, groupId, remaining);
-        if (mClientCallback != nullptr) {
-            auto ret = mClientCallback->onEnrollResult(deviceId, faceId,
-                                                       static_cast<int32_t>(groupId), remaining);
-            if (!ret.isOk()) {
-                ALOGW("forward onEnrollResult failed: %s", ret.description().c_str());
-            }
-        }
-        return Void();
-    }
-
-    Return<void> onAcquired(uint64_t deviceId, vface::FaceAcquiredInfo acquiredInfo) override {
-        int32_t vendorCode = 0;
-        FaceAcquiredInfo aospInfo = toAospAcquired(acquiredInfo, &vendorCode);
-        ALOGI("onAcquired deviceId=%" PRIu64 " acquiredInfo=%d", deviceId,
-              static_cast<int32_t>(acquiredInfo));
-        if (mClientCallback != nullptr) {
-            auto ret = mClientCallback->onAcquired(deviceId, mUserId, aospInfo, vendorCode);
-            if (!ret.isOk()) {
-                ALOGW("forward onAcquired failed: %s", ret.description().c_str());
-            }
-        }
-        return Void();
-    }
-
-    Return<void> onAuthenticated(uint64_t deviceId, uint32_t faceId, uint32_t groupId,
-                                 uint32_t token, const hidl_vec<uint8_t>& hat) override {
-        (void)token;
-        ALOGI("onAuthenticated deviceId=%" PRIu64 " faceId=%u groupId=%u", deviceId, faceId,
-              groupId);
-        if (mClientCallback != nullptr) {
-            /* The AOSP callback carries the HAT as the token; the vendor passes
-             * it in the trailing vec<uint8_t>. */
-            auto ret = mClientCallback->onAuthenticated(deviceId, faceId,
-                                                        static_cast<int32_t>(groupId), hat);
-            if (!ret.isOk()) {
-                ALOGW("forward onAuthenticated failed: %s", ret.description().c_str());
-            }
-        }
-        return Void();
-    }
-
-    Return<void> onError(uint64_t deviceId, vface::FaceError error) override {
-        int32_t vendorCode = 0;
-        FaceError aospError = toAospError(error, &vendorCode);
-        ALOGI("onError deviceId=%" PRIu64 " error=%d", deviceId, static_cast<int32_t>(error));
-        if (mClientCallback != nullptr) {
-            auto ret = mClientCallback->onError(deviceId, mUserId, aospError, vendorCode);
-            if (!ret.isOk()) {
-                ALOGW("forward onError failed: %s", ret.description().c_str());
-            }
-        }
-        return Void();
-    }
-
-    Return<void> onRemoved(uint64_t deviceId, uint32_t faceId, uint32_t groupId) override {
-        ALOGI("onRemoved deviceId=%" PRIu64 " faceId=%u groupId=%u", deviceId, faceId, groupId);
-        if (mClientCallback != nullptr) {
-            auto ret = mClientCallback->onRemoved(deviceId, hidl_vec<uint32_t>{faceId},
-                                                  static_cast<int32_t>(groupId));
-            if (!ret.isOk()) {
-                ALOGW("forward onRemoved failed: %s", ret.description().c_str());
-            }
-        }
-        return Void();
-    }
-
-    Return<void> onEnumerate(uint64_t deviceId, const hidl_vec<uint32_t>& faceIds,
-                             uint32_t groupId) override {
-        ALOGI("onEnumerate deviceId=%" PRIu64 " count=%zu groupId=%u", deviceId, faceIds.size(),
-              groupId);
-        mEnumerateSeen.store(true);
-        if (mClientCallback != nullptr) {
-            auto ret = mClientCallback->onEnumerate(deviceId, faceIds,
-                                                    static_cast<int32_t>(groupId));
-            if (!ret.isOk()) {
-                ALOGW("forward onEnumerate failed: %s", ret.description().c_str());
-            }
-        }
-        return Void();
-    }
-
-    /* --- Synthesis/tracking helpers for callbacks the vendor may never
-     * send (dead backend on cancel; enumerate mapping unverified). --- */
-
-    /* Delivers an AOSP onError the vendor failed to send. */
-    void synthesizeError(uint64_t deviceId, FaceError error) {
-        if (mClientCallback == nullptr) {
-            return;
-        }
-        ALOGW("synthesizing onError(%d) for the dead vendor backend",
-              static_cast<int32_t>(error));
-        auto ret = mClientCallback->onError(deviceId, mUserId, error, 0 /* vendorCode */);
-        if (!ret.isOk()) {
-            ALOGW("synthesized onError failed: %s", ret.description().c_str());
-        }
-    }
-
-    /* Starts a new enumerate generation; returns its id. */
-    int32_t noteEnumerateCall() {
-        mEnumerateSeen.store(false);
-        return mEnumerateGeneration.fetch_add(1) + 1;
-    }
-
-    /* True if generation `generation` is still current and the vendor has
-     * not yet delivered its onEnumerate for it. */
-    bool enumeratePending(int32_t generation) const {
-        return generation == mEnumerateGeneration.load() && !mEnumerateSeen.load();
-    }
-
-    /* Delivers an empty-gallery onEnumerate the vendor failed to send. */
-    void synthesizeEmptyEnumerate(uint64_t deviceId, uint32_t groupId) {
-        if (mClientCallback == nullptr) {
-            return;
-        }
-        ALOGW("synthesizing empty onEnumerate (vendor sent none)");
-        auto ret = mClientCallback->onEnumerate(deviceId, hidl_vec<uint32_t>{},
-                                                static_cast<int32_t>(groupId));
-        if (!ret.isOk()) {
-            ALOGW("synthesized onEnumerate failed: %s", ret.description().c_str());
-        }
-    }
-
-    /* Vendor-only callbacks with no AOSP face@1.0 counterpart: log and drop. */
-    Return<void> onCommandResult(uint64_t deviceId, const hidl_vec<uint32_t>& result,
-                                 const hidl_vec<hidl_string>& data) override {
-        ALOGI("onCommandResult deviceId=%" PRIu64 " result=%zu data=%zu (dropped)", deviceId,
-              result.size(), data.size());
-        return Void();
-    }
-
-    Return<void> onFilterFailedAcquired(uint64_t deviceId, uint32_t info) override {
-        ALOGI("onFilterFailedAcquired deviceId=%" PRIu64 " info=%u (dropped)", deviceId, info);
-        return Void();
-    }
-
-    Return<void> onFailReasonAcquired(uint64_t deviceId, uint32_t info) override {
-        ALOGI("onFailReasonAcquired deviceId=%" PRIu64 " info=%u (dropped)", deviceId, info);
-        return Void();
-    }
-
-    Return<void> unlockRawImageDelivery(uint32_t value) override {
-        ALOGI("unlockRawImageDelivery value=%u (dropped)", value);
-        return Void();
-    }
-
-    Return<void> onStaticsReport(uint32_t arg1, uint32_t arg2) override {
-        ALOGI("onStaticsReport %u %u (dropped)", arg1, arg2);
-        return Void();
-    }
-
-  private:
-    sp<AospFaceClientCallback> mClientCallback;
-    int32_t mUserId;
-    std::atomic<int32_t> mEnumerateGeneration{0};
-    std::atomic<bool> mEnumerateSeen{false};
-};
-
-OppoFaceHal::OppoFaceHal() : mUserId(-1) {}
+OppoFaceHal::OppoFaceHal()
+    : mState(std::make_shared<FaceSessionState>()),
+      mCallback(new OppoFaceCallback(mState)) {}
 
 OppoFaceHal::~OppoFaceHal() = default;
 
-sp<vface::IBiometricsFace> OppoFaceHal::ensureBackend() {
-    std::lock_guard<std::mutex> lock(mBackendMutex);
-    if (mBackend == nullptr) {
-        /* tryGetService (not getService): a single non-blocking attempt.
-         * The stock vendor face service is binderized per the VINTF
-         * manifest (<transport>hwbinder</transport>) and has no -impl
-         * stub, so getStub=false; the blocking getService() variant
-         * retries forever here, which wedged this process in the Face
-         * constructor (before registerAsService) on 2026-12-12 after
-         * the backend died -- it then never registered at all. */
-        mBackend = vface::IBiometricsFace::tryGetService("default", false);
-        if (mBackend == nullptr) {
-            ALOGW("OPPO vendor face service (%s) is not available; will "
-                  "retry on the next operation",
-                  kOppoFaceServiceName);
-        } else {
-            ALOGI("connected to %s", kOppoFaceServiceName);
-        }
+void OppoFaceHal::dropBackendLocked(const sp<vface::IBiometricsFace>& backend) {
+    if (mBackend != backend) {
+        return;
     }
-    return mBackend;
+    mBackend = nullptr;
+    mCallbackRegistered = false;
+    mSyncedUserId = kUnsetUserId;
+    mSyncedStorePath = "";
+    ALOGW("dropped vendor face backend");
 }
 
 void OppoFaceHal::dropBackend(const sp<vface::IBiometricsFace>& backend) {
     std::lock_guard<std::mutex> lock(mBackendMutex);
-    if (mBackend == backend) {
-        mBackend = nullptr;
+    dropBackendLocked(backend);
+}
+
+OppoFaceHal::BackendConnection OppoFaceHal::ensureBackend() {
+    BackendConnection result;
+    std::lock_guard<std::mutex> backendLock(mBackendMutex);
+
+    if (mBackend == nullptr) {
+        /* tryGetService (not getService): a single non-blocking attempt.
+         * The stock vendor face service is binderized per the VINTF
+         * manifest (<transport>hwbinder</transport>) and has no -impl stub,
+         * so getStub=false. The blocking getService() variant retries forever
+         * and wedged this process in its constructor on 2026-12-12 after the
+         * backend died, before it ever registered. */
+        mBackend = vface::IBiometricsFace::tryGetService("default", false);
+        mCallbackRegistered = false;
+        mSyncedUserId = kUnsetUserId;
+        mSyncedStorePath = "";
+        if (mBackend == nullptr) {
+            ALOGW("OPPO vendor face service (%s) is not available; will retry on the next "
+                  "operation",
+                  kOppoFaceServiceName);
+            result.status = Status::OPERATION_NOT_SUPPORTED;
+            return result;
+        }
+        ALOGI("connected to %s", kOppoFaceServiceName);
     }
+
+    sp<FaceSessionState::AospFaceClientCallback> clientCallback;
+    int32_t userId = -1;
+    bool hasActiveGroup = false;
+    hidl_string storePath;
+    {
+        std::lock_guard<std::mutex> stateLock(mState->mutex);
+        clientCallback = mState->clientCallback;
+        userId = mState->userId;
+        hasActiveGroup = mState->hasActiveGroup;
+        storePath = mState->storePath;
+    }
+
+    if (clientCallback != nullptr && !mCallbackRegistered) {
+        /* modelInit=true: stock face_hidl::setNotify only performs its Hypnus
+         * action and SenseTimeEngine::notifyRecognitionStateChanged(2) when
+         * this bool is true. The vendor returned deviceId is its face_hidl
+         * pointer; the shim intentionally exposes kOppoFaceDeviceId instead. */
+        Return<uint64_t> ret = mBackend->setNotify(mCallback, true);
+        if (!transportOk(ret, "setNotify")) {
+            dropBackendLocked(mBackend);
+            result.status = Status::INTERNAL_ERROR;
+            return result;
+        }
+        mCallbackRegistered = true;
+        ALOGI("registered vendor setNotify callback (modelInit=true, vendorDeviceId=%" PRIu64 ")",
+              ret.withDefault(0));
+    }
+
+    if (hasActiveGroup &&
+        (mSyncedUserId != userId || !sameString(mSyncedStorePath, storePath))) {
+        Return<vface::RequestStatus> ret =
+                mBackend->setActiveGroup(static_cast<uint32_t>(userId), storePath);
+        if (!transportOk(ret, "setActiveGroup")) {
+            dropBackendLocked(mBackend);
+            result.status = Status::INTERNAL_ERROR;
+            return result;
+        }
+        const vface::RequestStatus vendorStatus =
+                ret.withDefault(vface::RequestStatus::SYS_UNKNOWN);
+        result.groupStatus = toAospStatus(vendorStatus);
+        if (result.groupStatus == Status::OK) {
+            mSyncedUserId = userId;
+            mSyncedStorePath = storePath;
+            ALOGI("synced vendor active group: userId=%d", userId);
+        } else {
+            /* Keep the backend connected and retry the group sync on the next
+             * operation; the vendor may still be loading its storage. */
+            ALOGW("vendor setActiveGroup(userId=%d) failed: status=%d", userId,
+                  static_cast<int32_t>(vendorStatus));
+        }
+    }
+
+    result.backend = mBackend;
+    result.status = Status::OK;
+    return result;
 }
 
 bool OppoFaceHal::initialize() {
     /* One non-blocking attempt; ensureBackend() retries lazily per
      * operation. Registration of the AOSP interface must never wait on
      * the backend. */
-    return ensureBackend() != nullptr;
+    return ensureBackend().backend != nullptr;
 }
 
 OptionalUint64 OppoFaceHal::setNotify(const sp<IBiometricsFaceClientCallback>& callback) {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
+    {
+        std::lock_guard<std::mutex> lock(mState->mutex);
+        mState->clientCallback = callback;
+    }
+
+    if (callback == nullptr) {
+        ALOGW("setNotify: null AOSP client callback");
+        return optU64(Status::OK, kOppoFaceDeviceId);
+    }
+
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
         ALOGW("setNotify: no vendor backend");
-        return optU64(Status::OPERATION_NOT_SUPPORTED, 0);
+        return optU64(conn.status, 0);
     }
-    mCallback = new OppoFaceCallback(callback, mUserId);
-    Return<uint64_t> ret = backend->setNotify(mCallback, false);
-    if (!transportOk(ret, "setNotify")) {
-        dropBackend(backend);
-        mCallback = nullptr;
-        return optU64(Status::INTERNAL_ERROR, 0);
-    }
-    uint64_t deviceId = ret.withDefault(0);
-    mDeviceId = deviceId;
-    ALOGI("setNotify: vendor deviceId=%" PRIu64, deviceId);
-    return optU64(Status::OK, deviceId);
+
+    /* The persistent adapter is registered with the vendor on first connect
+     * and re-registered automatically after any backend reconnect. */
+    return optU64(Status::OK, kOppoFaceDeviceId);
 }
 
 Status OppoFaceHal::setActiveUser(int32_t userId, const hidl_string& storePath) {
-    mUserId = userId;
-    if (mCallback != nullptr) {
-        mCallback->setUserId(userId);
+    if (userId < 0) {
+        ALOGW("setActiveUser: illegal userId=%d", userId);
+        return Status::ILLEGAL_ARGUMENT;
     }
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
-        ALOGW("setActiveUser: no vendor backend");
-        return Status::OPERATION_NOT_SUPPORTED;
+
+    bool userChanged = false;
+    bool canceledOperation = false;
+    int32_t canceledUserId = -1;
+    {
+        std::lock_guard<std::mutex> lock(mState->mutex);
+        userChanged = (mState->userId != userId);
+        /* Per IBiometricsFace::setActiveUser(), calling it with the same
+         * userId has no effect on the state machine. Only a real user change
+         * cancels an in-progress operation. */
+        if (userChanged && mState->operation != FaceOperation::NONE) {
+            canceledOperation = true;
+            canceledUserId = mState->userId;
+            mState->operation = FaceOperation::NONE;
+            mState->operationGeneration++;
+        }
+        if (mState->userId != userId || !mState->hasActiveGroup ||
+            !sameString(mState->storePath, storePath)) {
+            mState->groupGeneration++;
+        }
+        mState->userId = userId;
+        mState->storePath = storePath;
+        mState->hasActiveGroup = true;
     }
-    Return<vface::RequestStatus> ret =
-            backend->setActiveGroup(static_cast<uint32_t>(userId), storePath);
-    if (!transportOk(ret, "setActiveUser")) {
-        dropBackend(backend);
-        return Status::INTERNAL_ERROR;
+
+    /* The AOSP interface requires cancelling any in-progress operation on a
+     * user change. Clear our operation above so vendor cancellation callbacks
+     * are ignored, and synthesize CANCELED for the old operation. */
+    if (canceledOperation) {
+        mCallback->synthesizeError(FaceError::CANCELED, 0, canceledUserId);
     }
-    return toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
+
+    BackendConnection conn = ensureBackend();
+
+    /* IBiometricsFace::setActiveUser() must invoke onLockoutChanged() in
+     * response to a user change; the vendor exposes no lockout state, so report
+     * the not-locked-out timeout of 0. */
+    if (userChanged) {
+        mCallback->notifyLockoutChanged(0);
+    }
+
+    if (conn.backend == nullptr) {
+        ALOGW("setActiveUser(%d): no vendor backend", userId);
+        return conn.status;
+    }
+    return conn.groupStatus;
 }
 
 OptionalUint64 OppoFaceHal::preEnroll() {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
         ALOGW("preEnroll: no vendor backend");
-        return optU64(Status::OPERATION_NOT_SUPPORTED, 0);
+        return optU64(conn.status, 0);
     }
-    Return<uint64_t> ret = backend->preEnroll();
+    Return<uint64_t> ret = conn.backend->preEnroll();
     if (!transportOk(ret, "preEnroll")) {
-        dropBackend(backend);
+        dropBackend(conn.backend);
         return optU64(Status::INTERNAL_ERROR, 0);
     }
     return optU64(Status::OK, ret.withDefault(0));
@@ -442,42 +307,67 @@ OptionalUint64 OppoFaceHal::preEnroll() {
 
 Status OppoFaceHal::enroll(const hidl_vec<uint8_t>& hat, uint32_t timeoutSec,
                            const hidl_vec<Feature>& disabledFeatures) {
-    /* The vendor enroll() has no disabledFeatures parameter; AOSP features are
-     * not forwarded here (see setFeature()). */
-    (void)disabledFeatures;
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
-        ALOGW("enroll: no vendor backend");
-        return Status::OPERATION_NOT_SUPPORTED;
+    /* The vendor enroll() has no disabledFeatures parameter; AOSP feature
+     * flags are not forwarded here (see setFeature()). */
+    if (disabledFeatures.size() > 0) {
+        ALOGW("enroll: %zu disabledFeatures ignored (no vendor equivalent)",
+              disabledFeatures.size());
     }
+
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
+        ALOGW("enroll: no vendor backend");
+        return conn.status;
+    }
+    if (conn.groupStatus != Status::OK) {
+        ALOGW("enroll: active group sync failed");
+        return conn.groupStatus;
+    }
+
+    int32_t userId = -1;
+    uint64_t generation = 0;
+    if (!beginOperation(FaceOperation::ENROLL, &userId, &generation)) {
+        ALOGW("enroll: no active user");
+        return Status::ILLEGAL_ARGUMENT;
+    }
+
     hidl_array<uint8_t, kHatSize> vendorHat;
     std::memset(vendorHat.data(), 0, vendorHat.size());
-    size_t copy = std::min(hat.size(), vendorHat.size());
+    const size_t copy = std::min(hat.size(), vendorHat.size());
     if (copy > 0) {
         std::memcpy(vendorHat.data(), hat.data(), copy);
     }
-    if (hat.size() != vendorHat.size()) {
-        ALOGW("enroll: HAT size %zu does not match vendor HAT size %zu", hat.size(),
+    if (hat.size() > vendorHat.size()) {
+        ALOGW("enroll: truncating HAT of %zu bytes to vendor size %zu", hat.size(),
+              vendorHat.size());
+    } else if (hat.size() < vendorHat.size()) {
+        ALOGW("enroll: zero-padding HAT of %zu bytes to vendor size %zu", hat.size(),
               vendorHat.size());
     }
+
     Return<vface::RequestStatus> ret =
-            backend->enroll(vendorHat, static_cast<uint32_t>(mUserId), timeoutSec);
+            conn.backend->enroll(vendorHat, static_cast<uint32_t>(userId), timeoutSec);
     if (!transportOk(ret, "enroll")) {
-        dropBackend(backend);
+        clearOperationIfCurrent(FaceOperation::ENROLL, generation);
+        dropBackend(conn.backend);
         return Status::INTERNAL_ERROR;
     }
-    return toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
+    const Status status = toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
+    if (status != Status::OK) {
+        clearOperationIfCurrent(FaceOperation::ENROLL, generation);
+    }
+    return status;
 }
 
 Status OppoFaceHal::postEnroll() {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
         ALOGW("postEnroll: no vendor backend");
-        return Status::OPERATION_NOT_SUPPORTED;
+        return conn.status;
     }
-    Return<vface::RequestStatus> ret = backend->postEnroll();
+    Return<vface::RequestStatus> ret = conn.backend->postEnroll();
     if (!transportOk(ret, "postEnroll")) {
-        dropBackend(backend);
+        dropBackend(conn.backend);
         return Status::INTERNAL_ERROR;
     }
     return toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
@@ -506,160 +396,201 @@ OptionalBool OppoFaceHal::getFeature(Feature feature, uint32_t faceId) {
 }
 
 OptionalUint64 OppoFaceHal::getAuthenticatorId() {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
         ALOGW("getAuthenticatorId: no vendor backend");
-        return optU64(Status::OPERATION_NOT_SUPPORTED, 0);
+        return optU64(conn.status, 0);
     }
-    Return<uint64_t> ret = backend->getAuthenticatorId();
+    Return<uint64_t> ret = conn.backend->getAuthenticatorId();
     if (!transportOk(ret, "getAuthenticatorId")) {
-        dropBackend(backend);
+        dropBackend(conn.backend);
         return optU64(Status::INTERNAL_ERROR, 0);
     }
     return optU64(Status::OK, ret.withDefault(0));
 }
 
 Status OppoFaceHal::cancel() {
-    /* AOSP cancel() covers enroll/authenticate/remove/enumerate; the vendor
-     * splits this into cancelEnrollment()/cancelAuthentication(). Issue both
-     * (best-effort, unverified).
-     *
-     * Every Return<> MUST be checked: discarding it with (void) aborts
-     * this process in return_status's destructor when the backend is
-     * dead (observed on device 2026-12-12: DEAD_OBJECT here -> SIGABRT,
-     * HAL death, and the framework client finished with error 1). */
-    auto backend = ensureBackend();
+    bool canceledOperation = false;
+    int32_t canceledUserId = -1;
+    {
+        std::lock_guard<std::mutex> lock(mState->mutex);
+        if (mState->operation != FaceOperation::NONE) {
+            canceledOperation = true;
+            canceledUserId = mState->userId;
+            mState->operation = FaceOperation::NONE;
+            mState->operationGeneration++;
+        }
+    }
+
+    /* Clear the operation before invoking the vendor so its (possibly
+     * duplicate) CANCELED callback is dropped. Both stock cancel calls invoke
+     * face_cancel() -> face_hal_goto_idle()/resume(); issue both best-effort,
+     * checking every Return<> (an unchecked Return aborts on transport
+     * failure). */
+    BackendConnection conn = ensureBackend();
     bool transportFailed = false;
-    if (backend == nullptr) {
+    if (conn.backend == nullptr) {
         ALOGW("cancel: no vendor backend");
-        transportFailed = true;
     } else {
-        Return<vface::RequestStatus> authRet = backend->cancelAuthentication();
+        Return<vface::RequestStatus> authRet = conn.backend->cancelAuthentication();
         if (!transportOk(authRet, "cancelAuthentication")) {
             transportFailed = true;
         }
-        Return<vface::RequestStatus> enrollRet = backend->cancelEnrollment();
+        Return<vface::RequestStatus> enrollRet = conn.backend->cancelEnrollment();
         if (!transportOk(enrollRet, "cancelEnrollment")) {
             transportFailed = true;
         }
         if (transportFailed) {
-            dropBackend(backend);
+            dropBackend(conn.backend);
         }
     }
-    if (transportFailed) {
-        /* The framework client finishes only when the HAL delivers
-         * onError(CANCELED) after cancel(); a dead backend never will,
-         * which would wedge the client (e.g. template cleanup) forever.
-         * Synthesize it, then report the cancel as accepted. */
-        if (mCallback != nullptr) {
-            mCallback->synthesizeError(mDeviceId, FaceError::CANCELED);
-        }
-        return Status::OK;
+
+    /* The vendor's worker cancellation paths skip onError(CANCELED), and the
+     * AOSP framework's enroll/authenticate clients only finish when that error
+     * arrives. Synthesize it for any operation that was active when cancel()
+     * was called; return OK because the cancellation request was accepted. */
+    if (canceledOperation) {
+        mCallback->synthesizeError(FaceError::CANCELED, 0, canceledUserId);
     }
     return Status::OK;
 }
 
-namespace {
-
-struct EnumerateWatchdogContext {
-    sp<OppoFaceCallback> callback;
-    int32_t generation;
-    uint64_t deviceId;
-    uint32_t groupId;
-};
-
-/* If the vendor never delivers onEnumerate for this generation (the
- * get() -> onEnumerate mapping is unverified, and a missing terminal
- * callback wedges the framework's cleanup enumerate client -- the face
- * analogue of the Egis fingerprint enumerate bug), synthesize an
- * empty-gallery callback so the client can finish. */
-void* enumerateWatchdog(void* arg) {
-    auto* ctx = static_cast<EnumerateWatchdogContext*>(arg);
-    usleep(500 * 1000);
-    if (ctx->callback->enumeratePending(ctx->generation)) {
-        ALOGW("vendor sent no onEnumerate within 500 ms; synthesizing empty enumerate");
-        ctx->callback->synthesizeEmptyEnumerate(ctx->deviceId, ctx->groupId);
-    }
-    delete ctx;
-    return nullptr;
-}
-
-}  // namespace
-
 Status OppoFaceHal::enumerate() {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
         ALOGW("enumerate: no vendor backend");
-        return Status::OPERATION_NOT_SUPPORTED;
+        return conn.status;
     }
-    /* The vendor has no explicit enumerate(); get(gid) is presumed to trigger
-     * the onEnumerate() callback. On device the callback either never
-     * arrives or arrives synchronously from inside get() (twoway callback
-     * into this process), which wedges the framework's cleanup enumerate
-     * client ("Internal cleanup in progress" at every enroll attempt).
-     * Arm the watchdog BEFORE calling get(): arming it afterwards meant a
-     * get() that blocks on the callback (single-threaded pool deadlock)
-     * never even started the watchdog. */
-    int32_t generation = 0;
-    bool watchdogArmed = false;
-    if (mCallback != nullptr) {
-        generation = mCallback->noteEnumerateCall();
-        auto* ctx = new EnumerateWatchdogContext{mCallback, generation, mDeviceId,
-                                                 static_cast<uint32_t>(mUserId)};
-        pthread_t thread;
-        if (pthread_create(&thread, nullptr, enumerateWatchdog, ctx) == 0) {
-            pthread_detach(thread);
-            watchdogArmed = true;
-        } else {
-            ALOGW("enumerate: could not start watchdog thread (%s)", strerror(errno));
-            delete ctx;
+    if (conn.groupStatus != Status::OK) {
+        ALOGW("enumerate: active group sync failed");
+        return conn.groupStatus;
+    }
+
+    int32_t userId = -1;
+    uint64_t groupGeneration = 0;
+    {
+        std::lock_guard<std::mutex> lock(mState->mutex);
+        if (!mState->hasActiveGroup || mState->userId < 0) {
+            ALOGW("enumerate: no active user");
+            return Status::ILLEGAL_ARGUMENT;
         }
+        userId = mState->userId;
+        groupGeneration = mState->groupGeneration;
     }
-    Return<vface::RequestStatus> ret = backend->get(static_cast<uint32_t>(mUserId));
-    if (!transportOk(ret, "enumerate")) {
-        dropBackend(backend);
+
+    /* The patched stock face_hidl::get(gid) returns the enrolled template count
+     * (>= 0) as its RequestStatus payload; negative values keep their vendor
+     * RequestStatus error meaning. The stock implementation otherwise only
+     * logs and returns SYS_OK, never invoking onEnumerate. */
+    Return<vface::RequestStatus> ret =
+            conn.backend->get(static_cast<uint32_t>(userId));
+    if (!transportOk(ret, "enumerate(get)")) {
+        dropBackend(conn.backend);
         return Status::INTERNAL_ERROR;
     }
-    Status status = toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
-    if (status == Status::OK && mCallback != nullptr && !watchdogArmed &&
-        mCallback->enumeratePending(generation)) {
-        mCallback->synthesizeEmptyEnumerate(mDeviceId, static_cast<uint32_t>(mUserId));
+    const vface::RequestStatus vendorStatus =
+            ret.withDefault(vface::RequestStatus::SYS_UNKNOWN);
+    const int32_t raw = static_cast<int32_t>(vendorStatus);
+    if (raw < 0) {
+        ALOGW("vendor get(userId=%d) failed: status=%d", userId, raw);
+        return toAospStatus(vendorStatus);
+    }
+
+    /* Ensure the query result still belongs to the active user/group and that
+     * the framework has not changed group while the vendor call was in flight. */
+    bool active = false;
+    int32_t activeUserId = -1;
+    {
+        std::lock_guard<std::mutex> lock(mState->mutex);
+        active = mState->hasActiveGroup && mState->userId == userId &&
+                 mState->groupGeneration == groupGeneration;
+        activeUserId = mState->userId;
+    }
+    if (!active) {
+        ALOGW("enumerate: active user changed while querying vendor (count=%d)", raw);
+        return Status::INTERNAL_ERROR;
+    }
+
+    /* Single-template normalization: any positive count maps to the stable
+     * template id used by enrollment/authentication/removal callbacks. */
+    hidl_vec<uint32_t> faceIds;
+    if (raw > 0) {
+        faceIds.resize(1);
+        faceIds[0] = kOppoFaceId;
+    }
+    ALOGI("enumerate(userId=%d): vendor count=%d -> %zu AOSP face id(s)", activeUserId, raw,
+          faceIds.size());
+    mCallback->synthesizeEnumerate(faceIds, activeUserId);
+    return Status::OK;
+}
+
+Status OppoFaceHal::remove(uint32_t faceId) {
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
+        ALOGW("remove: no vendor backend");
+        return conn.status;
+    }
+    if (conn.groupStatus != Status::OK) {
+        ALOGW("remove: active group sync failed");
+        return conn.groupStatus;
+    }
+
+    int32_t userId = -1;
+    uint64_t generation = 0;
+    if (!beginOperation(FaceOperation::REMOVE, &userId, &generation)) {
+        ALOGW("remove: no active user");
+        return Status::ILLEGAL_ARGUMENT;
+    }
+
+    /* AOSP faceId 0 means "all faces"; the single-template vendor remove()
+     * takes (gid, fid) and matches the active group, ignoring fid in the stock
+     * implementation, so pass the requested id through. */
+    Return<vface::RequestStatus> ret =
+            conn.backend->remove(static_cast<uint32_t>(userId), faceId);
+    if (!transportOk(ret, "remove")) {
+        clearOperationIfCurrent(FaceOperation::REMOVE, generation);
+        dropBackend(conn.backend);
+        return Status::INTERNAL_ERROR;
+    }
+    const Status status = toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
+    if (status != Status::OK) {
+        clearOperationIfCurrent(FaceOperation::REMOVE, generation);
     }
     return status;
 }
 
-Status OppoFaceHal::remove(uint32_t faceId) {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
-        ALOGW("remove: no vendor backend");
-        return Status::OPERATION_NOT_SUPPORTED;
-    }
-    /* AOSP remove(faceId) uses 0 to mean "all faces"; the vendor remove() takes
-     * (gid, fid) with the same convention, so it passes through. */
-    Return<vface::RequestStatus> ret =
-            backend->remove(static_cast<uint32_t>(mUserId), faceId);
-    if (!transportOk(ret, "remove")) {
-        dropBackend(backend);
-        return Status::INTERNAL_ERROR;
-    }
-    return toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
-}
-
 Status OppoFaceHal::authenticate(uint64_t operationId) {
-    auto backend = ensureBackend();
-    if (backend == nullptr) {
+    BackendConnection conn = ensureBackend();
+    if (conn.backend == nullptr) {
         ALOGW("authenticate: no vendor backend");
-        return Status::OPERATION_NOT_SUPPORTED;
+        return conn.status;
     }
+    if (conn.groupStatus != Status::OK) {
+        ALOGW("authenticate: active group sync failed");
+        return conn.groupStatus;
+    }
+
+    int32_t userId = -1;
+    uint64_t generation = 0;
+    if (!beginOperation(FaceOperation::AUTHENTICATE, &userId, &generation)) {
+        ALOGW("authenticate: no active user");
+        return Status::ILLEGAL_ARGUMENT;
+    }
+
     /* Vendor authenticate(operationId, gid, arg3) has an extra trailing
-     * argument of unknown meaning; pass 0. Unverified. */
+     * argument of unknown meaning; pass 0. */
     Return<vface::RequestStatus> ret =
-            backend->authenticate(operationId, static_cast<uint32_t>(mUserId), 0);
+            conn.backend->authenticate(operationId, static_cast<uint32_t>(userId), 0);
     if (!transportOk(ret, "authenticate")) {
-        dropBackend(backend);
+        clearOperationIfCurrent(FaceOperation::AUTHENTICATE, generation);
+        dropBackend(conn.backend);
         return Status::INTERNAL_ERROR;
     }
-    return toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
+    const Status status = toAospStatus(ret.withDefault(vface::RequestStatus::SYS_UNKNOWN));
+    if (status != Status::OK) {
+        clearOperationIfCurrent(FaceOperation::AUTHENTICATE, generation);
+    }
+    return status;
 }
 
 Status OppoFaceHal::userActivity() {
@@ -673,6 +604,30 @@ Status OppoFaceHal::resetLockout(const hidl_vec<uint8_t>& hat) {
     (void)hat;
     ALOGW("resetLockout: no vendor equivalent");
     return Status::OPERATION_NOT_SUPPORTED;
+}
+
+bool OppoFaceHal::beginOperation(FaceOperation operation, int32_t* userId,
+                                 uint64_t* generation) {
+    std::lock_guard<std::mutex> lock(mState->mutex);
+    if (!mState->hasActiveGroup || mState->userId < 0) {
+        return false;
+    }
+    if (mState->operation != FaceOperation::NONE) {
+        ALOGW("starting operation %d while operation %d was still active",
+              static_cast<int>(operation), static_cast<int>(mState->operation));
+    }
+    mState->operation = operation;
+    mState->operationGeneration++;
+    *userId = mState->userId;
+    *generation = mState->operationGeneration;
+    return true;
+}
+
+void OppoFaceHal::clearOperationIfCurrent(FaceOperation operation, uint64_t generation) {
+    std::lock_guard<std::mutex> lock(mState->mutex);
+    if (mState->operation == operation && mState->operationGeneration == generation) {
+        mState->operation = FaceOperation::NONE;
+    }
 }
 
 }  // namespace implementation

@@ -25,14 +25,11 @@ namespace face {
 namespace V1_0 {
 namespace implementation {
 
-/* UserHandle is a HIDL scoped enum (hidl-gen emits "enum class"), so the
- * sentinel must be cast to the int32_t member. */
-Face::Face() : mOppo(new OppoFaceHal()), mUserId(static_cast<int32_t>(UserHandle::NONE)) {
+Face::Face() : mOppo(new OppoFaceHal()) {
     if (!mOppo->initialize()) {
         ALOGW("OPPO face backend is unavailable: the AOSP face@1.0 interface "
-              "is registered and forwarding is implemented, but operations "
-              "report OPERATION_NOT_SUPPORTED until the vendor face service "
-              "registers");
+              "is registered; operations retry the backend lazily and report "
+              "OPERATION_NOT_SUPPORTED until the vendor face service registers");
     }
 }
 
@@ -40,13 +37,11 @@ Face::~Face() = default;
 
 Return<void> Face::setCallback(const sp<IBiometricsFaceClientCallback>& clientCallback,
                                setCallback_cb _hidl_cb) {
-    mClientCallback = clientCallback;
     _hidl_cb(mOppo->setNotify(clientCallback));
     return Void();
 }
 
 Return<Status> Face::setActiveUser(int32_t userId, const hidl_string& storePath) {
-    mUserId = userId;
     return mOppo->setActiveUser(userId, storePath);
 }
 

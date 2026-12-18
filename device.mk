@@ -366,10 +366,13 @@ PRODUCT_COPY_FILES += \
 # vendor interface is rebuilt from a reconstruction of the stock library
 # (interfaces/vendor/hardware/biometrics/face/1.0/). The stock face_hal service
 # is enabled (its rc no longer marks it disabled) and the ColorOS-only
-# android.frameworks.faceservice@1.0.so it needs is shipped into /vendor/lib{,64};
-# OppoFaceHal connects to the late_start backend with a blocking getService.
-# The forwarding is reverse-engineered and UNVERIFIED; see
-# biometrics/face/OppoFaceHal.h. This does not claim face unlock works.
+# android.frameworks.faceservice@1.0.so it needs is shipped into /vendor/lib{,64}.
+# The vendor service blob is patched by tools/patch-face-service.py during
+# extraction (on_error callback null-check and get() -> enrolled-face count).
+# OppoFaceHal connects to the late_start backend lazily/non-blocking
+# (tryGetService), re-registers its persistent callback adapter and re-applies
+# the active group after backend restarts. See biometrics/face/OppoFaceHal.h;
+# end-to-end face unlock remains blocked by the vendor SenseTime OpenCL init.
 PRODUCT_PACKAGES += \
     android.hardware.biometrics.face@1.0-service \
     vendor.oppo.hardware.biometrics.face@1.0.vendor:32 \

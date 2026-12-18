@@ -28,13 +28,10 @@ using android::sp;
 using android::status_t;
 
 int main() {
-    /* >1 thread: vendor callbacks into OppoFaceCallback (e.g.
-     * get() -> onEnumerate) must be deliverable while a wrapper call is
-     * still in flight; with a single RPC thread the framework enumerate
-     * client wedges behind the callback. The callback interface now
-     * declares oneway (verified against the stock BpHw transact flags),
-     * and the larger pool plus the enumerate watchdog armed before get()
-     * keep delivery robust regardless. */
+    /* >1 thread: the vendor callback interface is oneway, but vendor
+     * callbacks (e.g. the enumerate count request or authentication results)
+     * must still be dispatchable while a wrapper call to the vendor is in
+     * flight on another RPC thread. */
     configureRpcThreadpool(4, true);
 
     sp<IBiometricsFace> face = new Face();

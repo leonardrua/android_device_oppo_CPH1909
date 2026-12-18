@@ -245,13 +245,14 @@ function blob_fixup() {
         vendor/lib/hw/audio.primary.mt6765.so)
             python3 "${MY_DIR}/tools/patch-audio-hal-version.py" "${2}"
             ;;
-        # face_hidl::on_error dereferences the ColorOS IFaceHalService
-        # pointer (*(ctx+8)) unchecked; that service does not exist on
-        # LineageOS, so the first enroll error SIGSEGVs the vendor
-        # service (tombstone do_enroll -> on_error+56). Insert a 2-byte
-        # Thumb null-check (cbz r1, epilogue) before the dereference.
+        # The stock face service is patched for the Lineage shim:
+        #  - face_hidl::on_error dereferences its HIDL client callback sp
+        #    (*(face_hidl+8)) unchecked; insert a Thumb null-check.
+        #  - face_hidl::get(gid) is a logging-only stub; replace it with a
+        #    call to face_hidl::getEnrolledFaceCount() so the shim can
+        #    synthesize AOSP onEnumerate from the enrolled template count.
         vendor/bin/hw/vendor.oppo.hardware.biometrics.face@1.0-service)
-            python3 "${MY_DIR}/tools/patch-face-onerror-null.py" "${2}"
+            python3 "${MY_DIR}/tools/patch-face-service.py" "${2}"
             ;;
     esac
 }

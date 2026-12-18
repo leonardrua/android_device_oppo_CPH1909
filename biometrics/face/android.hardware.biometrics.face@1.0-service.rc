@@ -3,8 +3,8 @@
 # Registers the AOSP face@1.0 interface that the Lineage biometric stack binds
 # to. The implementation forwards to the stock OPPO face backend through
 # OppoFaceHal (see biometrics/face/OppoFaceHal.h); that backend (the vendor.oppo
-# face@1.0 service, enabled in init) is binderized and looked up with
-# getService("default") (getStub=false).
+# face@1.0 service, enabled in init) is binderized and retried lazily with
+# tryGetService("default", false).
 service face_hal_default /vendor/bin/hw/android.hardware.biometrics.face@1.0-service
     interface android.hardware.biometrics.face@1.0::IBiometricsFace default
     class hal

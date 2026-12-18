@@ -725,59 +725,96 @@ kernel; stock ships `libmegface`/`libstface*` blobs and a face service). AOSP
 10 ships no `face@1.0` default service and the vendor ships no legacy face HAL
 module, so `biometrics/face/` builds a source
 `android.hardware.biometrics.face@1.0-service` that registers the AOSP
-interface and forwards to the OPPO backend via `OppoFaceHal`. The vendor's
-custom interface (`vendor.oppo.hardware.biometrics.face@1.0`, fingerprint-shaped)
-is reconstructed and built as a `hidl_interface`
+interface and forwards to the OPPO backend. The vendor's custom interface
+(`vendor.oppo.hardware.biometrics.face@1.0`, fingerprint-shaped) is
+reconstructed and built as a `hidl_interface`
 (`interfaces/vendor/hardware/biometrics/face/1.0/`; the exact source bytes are
 not in the dump, so `getService()` matches by name). The stock `face_hal`
-service is enabled. Forwarding is **unverified on hardware**; unsupported
-operations (`getFeature`, `setFeature`, `userActivity`, `resetLockout`)
-deliberately return `OPERATION_NOT_SUPPORTED`. Per-method confidence notes
-are in `biometrics/face/OppoFaceHal.h`.
+service is enabled (late_start, not oneshot) and the ColorOS-only
+`android.frameworks.faceservice@1.0.so` it NEEDs is shipped into
+`/vendor/lib{,64}`. Forwarding remains **unverified end-to-end on hardware**:
+the vendor service currently dies at SenseTime engine init on this ROM (see
+below).
 
-Captured on device 2026-12-12 (`BUG-REPORT.md` in the capture set): face
-enrollment never progressed because the framework's cleanup enumerate
-client wedged from boot, and tearing enrollment down then **aborted the
-shim** — `OppoFaceHal::cancel()` discarded its HIDL `Return<>`s with
-`(void)`, and libhidlbase kills unchecked transport failures (backend
-already dead → `DEAD_OBJECT` → SIGABRT). The restart then blocked forever
-in the constructor's blocking `getService()` before ever registering, and
-neither face service had an `interface` directive (backend also
-`oneshot`), so hwservicemanager's on-demand starts were rejected all boot.
-Fixes now in tree: every vendor `Return<>` is checked (transport failure
-drops the cached backend instead of aborting); `cancel()` synthesizes
-`onError(CANCELED)` when the backend is unreachable so the framework
-client finishes; backend acquisition is lazy/non-blocking
-(`tryGetService`, retried per operation) so registration never waits on
-it; `enumerate()` arms a 500 ms watchdog that synthesizes an empty
-`onEnumerate` if the vendor never calls back (its `get()`→`onEnumerate`
-mapping is unverified); both face rc files declare their `interface`
-fqnames and `face_hal` is no longer `oneshot`. Why the backend died
-during that boot is still unknown (boot logs rotated out) — if it exits
-at startup on a clean boot, face will still not enroll until that is
-understood. On-device confirmation pending.
+The shim is split into `Face` (thin AOSP pass-through), `OppoFaceHal` (backend
+acquisition/cleanup, operation tracking, status mapping), the persistent
+`OppoFaceCallback` (vendor -> AOSP callback adapter) and shared locked
+`FaceSessionState`:
 
-Dec 13 debug session (face_unlock_bug_report_v2) stacked three more
-causes behind that wedge: (1) the reconstructed vendor callback
-interface is twoway while the wrapper ran a 1-thread RPC pool, so a
-synchronous vendor callback during `get()` deadlocks against the
-wrapper call waiting for its reply — and the enumerate watchdog only
-armed after `get()` returned, so it never fired; the pool is now 4
-threads, the watchdog arms before `get()`, and the callback interface
-declares `oneway` (verified: every stock `BpHw…ClientCallback::_hidl_*`
-passes `TF_ONE_WAY`, unlike the twoway `enroll`).
-(2) `face_hidl::on_error` dereferences the ColorOS `IFaceHalService`
-pointer (`*(ctx+8)`) unchecked — NULL on LineageOS — so the first
-enroll error SIGSEGV'd the vendor (tombstone `do_enroll ->
-on_error+56`); `tools/patch-face-onerror-null.py` inserts a 2-byte
-Thumb null-check at `on_error+0x38` (md5 `8d3469f4…` → `b8a96aff…`),
-applied by `extract-files.sh`. (3) Remaining blocker: SenseTime's
-hardcoded OpenCL binaries are rejected by this ROM's libPVROCL
-(`IMGSRV: Invalid Binary`, `BCL_OCL_ERROR 254`) and
-`libstfaceunlockocl.so` `exit()`s instead of returning an error, so
-the vendor dies cleanly (no tombstone) at engine init. Enrollment
-cannot complete until SenseTime ships libs matched to this
-kernel/userspace GPU pair or a CPU/NEON build exists.
+* **Backend lifecycle:** `OppoFaceHal` acquires the vendor service lazily with
+  a non-blocking `tryGetService()` (a blocking `getService()` in the
+  constructor wedged the restarted shim before it registered on 2026-12-12).
+  Every vendor `Return<>` is checked; transport failures drop the cached
+  backend instead of aborting the shim. Whenever a backend is acquired or
+  re-acquired, `ensureBackend()` re-registers the persistent callback adapter
+  via vendor `setNotify(callback, true)` (`modelInit=true` is required for the
+  stock service's Hypnus action and `SenseTimeEngine` recognition-state
+  notification) and re-applies the active user/store path if one was set.
+* **Stable AOSP identity:** vendor `setNotify()` returns its own `face_hidl*`
+  pointer as deviceId; the shim exposes the stable device id `1` instead. The
+  stock vendor single-template model reports face id `0` in enroll/remove
+  callbacks (AOSP reserves 0 for "no template" in
+  `BiometricServiceBase::handleAuthenticated`, `RemovalClient` and template
+  cleanup), so enroll/remove/enumerate callbacks consistently normalize it to
+  face id `1`. `onAuthenticated` preserves the vendor `faceId == 0` failure vs
+  non-zero success distinction and forwards the trailing 69-byte HAT as the
+  AOSP token; the vendor `uint32 token` is retry/score metadata and is only
+  logged. `getFeature`, `setFeature`, `userActivity` and `resetLockout`
+  deliberately return `OPERATION_NOT_SUPPORTED` (no faithful vendor
+  equivalent); the overlay limits users to one face template
+  (`config_faceMaxTemplatesPerUser=1`) matching the vendor model.
+* **Callbacks and operation state:** `FaceSessionState` tracks the active user,
+  group generation, and in-flight enroll/authenticate/remove operation.
+  Terminal vendor callbacks clear the operation; late/stale callbacks after a
+  cancel or user switch are dropped. `onAcquired` maps every vendor
+  `FaceAcquiredInfo` to the closest AOSP value (vendor-only states map to
+  `INSUFFICIENT`; unknown/vendor values map to `VENDOR` with raw or
+  vendor-base-relative `vendorCode`). `onError` maps vendor errors 1..6
+  directly, 7/9 to AOSP lockout errors, and vendor/unknown values to `VENDOR`
+  with vendor code; `ERROR_NO_ERROR` is ignored. User changes in
+  `setActiveUser()` cancel an active operation (synthesizing
+  `onError(CANCELED)` because the stock worker cancellation path is silent)
+  and emit the required `onLockoutChanged(0)`; same-user calls have no state
+  machine effect.
+* **Cancel and enumerate:** both stock `cancelAuthentication()` and
+  `cancelEnrollment()` call `face_cancel()` ->
+  `face_hal_goto_idle()`/`resume()`; the shim clears its active operation
+  before issuing both (checking every `Return<>`) and synthesizes one
+  `onError(CANCELED)` when an operation was active, since the vendor does not
+  emit one and framework clients hang without it. Stock `face_hidl::get(gid)`
+  is a logging-only stub that never calls `onEnumerate`; the vendor blob is
+  patched so `get(gid)` returns `face_hidl::getEnrolledFaceCount()` (the TEE
+  template count) in the status value slot, and `enumerate()` interprets
+  non-negative values as count (`{1}` for count > 0, empty otherwise) and
+  delivers the AOSP `onEnumerate` callback synchronously. Negative values
+  remain vendor `RequestStatus` errors. This removes the old 500 ms watchdog
+  and prevents `config_cleanupUnusedFingerprints` from deleting framework face
+  metadata on boot.
+
+Vendor patch (`tools/patch-face-service.py`, called by `extract-files.sh` on
+the stock 32-bit service, stock md5 `5efc1838…`): (1) `face_hidl::on_error`
+dereferences `face_hidl+8` (the HIDL client callback `sp`, not a ColorOS
+`IFaceHalService` pointer) without a null check; the script inserts the 2-byte
+Thumb `cbz r1, epilogue` at `0x6bbe`. (2) `face_hidl::get()` at `0x8774` is
+replaced by a 32-byte Thumb routine calling `face_hidl::getEnrolledFaceCount()`
+(entry `0x7944`) and storing the result in the `Return` value slot, with the
+rest of the 120-byte function extent NOP-padded. The script is idempotent and
+checks both stock byte patterns. Both face rc files declare their `interface`
+fqnames; the callback interface is oneway (verified against every stock
+`BpHw…ClientCallback::_hidl_*`).
+
+Captured device issues fixed along the way: 2026-12-12 cleanup enumerate
+wedged and tearing enrollment down aborted the shim because `cancel()`
+discarded HIDL `Return<>`s and the constructor used blocking `getService()`;
+the 2026-12-13 capture confirmed the vendor callback interface is oneway (the
+shim uses a 4-thread RPC pool) and the `on_error` null dereference caused the
+`do_enroll -> on_error+56` SIGSEGV. Remaining blocker: SenseTime's hardcoded
+OpenCL binaries are rejected by this ROM's libPVROCL (`IMGSRV: Invalid
+Binary`, `BCL_OCL_ERROR 254`) and `libstfaceunlockocl.so` `exit()`s instead of
+returning an error, so the vendor dies cleanly (no tombstone) at engine init.
+Enrollment cannot complete until SenseTime libs matched to this
+kernel/userspace GPU pair or a CPU/NEON build exists; no adb device is
+attached, so the refactored shim has only been host/build-verified so far.
 
 ## Connectivity
 

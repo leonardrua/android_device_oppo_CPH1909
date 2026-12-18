@@ -27,6 +27,7 @@ cc_binary {
     init_rc: ["android.hardware.biometrics.face@1.0-service.rc"],
     srcs: [
         "Face.cpp",
+        "OppoFaceCallback.cpp",
         "OppoFaceHal.cpp",
         "service.cpp",
     ],

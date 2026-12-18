@@ -149,7 +149,7 @@
     <!-- ================================================================
          Biometrics
          ================================================================ -->
-    <integer name="config_faceMaxTemplatesPerUser">5</integer>
+    <integer name="config_faceMaxTemplatesPerUser">1</integer>
 
 
     <!-- ================================================================

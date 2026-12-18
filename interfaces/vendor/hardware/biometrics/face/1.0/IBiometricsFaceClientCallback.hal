@@ -15,6 +15,20 @@
  * BpHwBiometricsFaceClientCallback::_hidl_* implementations, which pass
  * TF_ONE_WAY (flags=1) to transact() for every method 1..11 (contrast
  * BpHwBiometricsFace::_hidl_enroll, flags=0 twoway).
+ *
+ * Stock callback argument semantics (from the face_hidl/face_hal disassembly):
+ *   * deviceId is the face_hidl pointer passed as setNotify()'s return value.
+ *   * onEnrollResult: stock faceId is always 0; groupId is the active gid;
+ *     remaining counts down to 0 on enrollment completion.
+ *   * onAcquired: only deviceId + FaceAcquiredInfo (no userId/vendorCode on the
+ *     wire; the shim tracks the active user and translation).
+ *   * onAuthenticated: faceId is 0 on a failed match and non-zero on success;
+ *     groupId is the active gid; the uint32 token is retry/score metadata
+ *     (face_hidl+48); the trailing vec<uint8_t> is the 69-byte gatekeeper HAT
+ *     used as AOSP's auth token.
+ *   * onRemoved: stock faceId is always 0; groupId is the active gid.
+ *   * onError: stock spawns no CANCELED error on worker cancellation; the shim
+ *     synthesizes it after cancel().
  */
 
 package vendor.oppo.hardware.biometrics.face@1.0;
