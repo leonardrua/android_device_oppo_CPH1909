@@ -286,12 +286,14 @@ WIFI_HIDL_FEATURE_DUAL_INTERFACE := true
 
 # Build the AOSP hostapd HIDL service (module "hostapd",
 # /vendor/bin/hw/hostapd) so the framework finds
-# android.hardware.wifi.hostapd@1.0::IHostapd/default. The stock daemon
-# binary only registers the vendor.mediatek fqname, which AOSP WifiNative
-# never looks up, so SoftAP could never start. Building the hostapd module
-# without replacing the stock supplicant needs patches/0009, which decouples
-# hostapd/Android.mk from WPA_SUPPLICANT_VERSION in wpa_supplicant_8 (the
-# supplicant itself stays the stock binary, as described above).
+# android.hardware.wifi.hostapd@1.0/@1.1::IHostapd/default. manifest.xml
+# declares version 1.1 so HostapdHal::isV1_1() resolves the lazy service and
+# calls addAccessPoint_1_1(). The stock daemon binary only registers the
+# vendor.mediatek fqname, which AOSP WifiNative never looks up, so SoftAP
+# could never start. Building the hostapd module without replacing the stock
+# supplicant needs patches/0009, which decouples hostapd/Android.mk from
+# WPA_SUPPLICANT_VERSION in wpa_supplicant_8 (the supplicant itself stays the
+# stock binary, as described above).
 BOARD_HOSTAPD_DRIVER := NL80211
 
 # Bluetooth

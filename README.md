@@ -841,7 +841,14 @@ groups/capabilities: this kernel enables `CONFIG_ANDROID_PARANOID_NETWORK`, so
 SoftAP uses the source-built AOSP hostapd HIDL service (`hostapd`, patch
 `0009`) because the stock MTK hostapd only implements the vendor
 `vendor.mediatek.hardware.wifi.hostapd` interface that AOSP `WifiNative` never
-queries. The stock overlay's `config_wifi_framework_sap_2G_channel_list = "0"`
+queries. The built hostapd registers both `@1.0` and `@1.1::IHostapd/default`;
+`manifest.xml` advertises version `1.1` (HIDL VINTF treats `1.1` as satisfying
+both `@1.0` and `@1.1` lookups). Without the `1.1` entry, `HostapdHal`'s
+`isV1_1()`/service notification logs
+`hwservicemanager: Cannot find entry android.hardware.wifi.hostapd@1.1::IHostapd/default`
+and `IHostapd.addAccessPoint failed: 1` on the 2026-12-19 test build; the
+manifest now declares `@1.1::IHostapd/default`. The stock overlay's
+`config_wifi_framework_sap_2G_channel_list = "0"`
 is MediaTek's sentinel for automatic channel selection, not a channel number.
 LineageOS 17.1 treats it as a literal allowed-channel list, so the framework
 selected channel 0 and passed `channel=0, enableAcs=false` to hostapd. AOSP

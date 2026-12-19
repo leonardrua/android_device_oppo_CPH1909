@@ -243,9 +243,10 @@ PRODUCT_PACKAGES += \
     libims_abi_v28_system
 
 # AOSP hostapd HIDL service, built from source (see BOARD_HOSTAPD_DRIVER in
-# BoardConfig.mk and patches/0009). Registers
-# android.hardware.wifi.hostapd@1.0::IHostapd/default, which the framework
-# looks up for SoftAP; the stock daemon binary only registers the
+# BoardConfig.mk and patches/0009). Registers both
+# android.hardware.wifi.hostapd@1.0 and @1.1::IHostapd/default; manifest.xml
+# advertises @1.1 so Lineage 17.1 HostapdHal can probe V1_1 and start the lazy
+# service on demand. The stock daemon binary only registers the
 # vendor.mediatek fqname.
 PRODUCT_PACKAGES += \
     hostapd
