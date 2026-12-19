@@ -38,10 +38,6 @@ ro.camera.sound.forced=0
 # Audio
 ro.audio.silent=0
 
-# Codecs
-# Codec2 ION dmabuf faults on queueCSDInputBuffer; disable CCodec to stop the crash loop.
-debug.stagefright.ccodec=0
-
 # Dalvik
 # This device (3/4 GB RAM) is not low-RAM.
 ro.config.low_ram=false

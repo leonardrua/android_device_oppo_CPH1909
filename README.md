@@ -582,16 +582,41 @@ same pattern in the showlogo shim (`compat/showlogo_abi`) was fixed too.
 The corrected shim still needs on-device confirmation (play an H.264 video
 and check that `media.codec` no longer produces tombstones).
 
-### Vorbis / Codec2 ION SIGBUS
+### Vorbis / Codec2 ION SIGBUS — fixed in kernel
 
-`debug.stagefright.ccodec=0` in `system.prop` disables Codec2 components.
-Without it, queueing a Vorbis header into `c2.android.vorbis.decoder` on this
-ION allocator SIGBUSes both SystemUI and `system_server` (a 30-byte memcpy
-into a 32 KiB `anon_inode:dmabuf` mapping faults at PTE level, alongside
-repeated `ion ioctl c0044901 failed: Invalid argument`). The cost is that
-Vorbis playback is unavailable (AOSP 10 no longer builds the OMX Vorbis
-decoder either). `debug.stagefright.c2-poolmask` does not help on 17.1
-because `DEFAULT_LINEAR` resolves to ION as well.
+AOSP Codec2's `C2PlatformComponentStore` exposes an `ion-usage` parameter
+whose setter hardcodes `heapMask = ~0`, `allocFlags = 0`, `minAlignment = 0`
+(`frameworks/av/media/codec2/vndk/C2Store.cpp`). Codec2 does not know
+MediaTek's private heap ids, and LineageOS 17.1's `C2Store.cpp` predates the
+Android 11 `ro.com.android.media.swcodec.ion.*` properties, so every C2
+software linear allocation reaches `ion_alloc()` with the wildcard mask.
+
+MediaTek ION registers its heaps in a `plist` keyed by `-heap->id`, so
+allocation tries higher heap ids first. On this MT6765 layout the wildcard
+selects the MVA-only heaps `ION_HEAP_TYPE_MULTIMEDIA_PA2MVA` (id 15) and
+`ION_HEAP_TYPE_MULTIMEDIA_MAP_MVA` (14) before the normal multimedia heap
+(10). Those heaps' `ion_mm_heap_allocate()` builds a one-entry SG table for a
+pre-known physical address or user VA and never calls `sg_set_page()`.
+`ion_heap_map_user()` then evaluates `sg_page(sg)` (NULL) ->
+`page_to_pfn(NULL)` and `remap_pfn_range()` installs an unbacked PTE. The
+first CPU access, such as the 30-byte memcpy of a Vorbis header into the
+32 KiB `anon_inode:dmabuf` mapping, faults at PTE level with SIGBUS in both
+SystemUI and `system_server`.
+
+Kernel commit `3d6c8ef` (`ion: Route wildcard heap mask to multimedia heap
+for Codec2`) redirects `heap_id_mask == ~0` to `ION_HEAP_MULTIMEDIA_MASK`,
+the same workaround MediaTek downstream kernels carry for C2 audio decoders.
+`debug.stagefright.c2-poolmask` does not help because `DEFAULT_LINEAR`
+resolves to the ION allocator as well. The repeated
+`ion ioctl c0044901 failed: Invalid argument` lines alongside the crash are
+harmless: `0xc0044901` is `ION_IOC_FREE`, and libion's `ion_is_legacy()`
+probes the legacy ioctl set by freeing handle 0, for which the kernel returns
+`-EINVAL`.
+
+The image also ships the OMX software Vorbis decoder
+(`/vendor/lib/libstagefright_soft_vorbisdec.so`, advertised as
+`OMX.google.vorbis.decoder` in `configs/media/media_codecs_google_audio.xml`),
+so Vorbis has an OMX path as well as Codec2.
 
 ### AAC decoder
 
@@ -1133,8 +1158,11 @@ without it `ISoundTriggerHw` never registers. `manifest.xml` declares
   the `/data/agps_supl` SELinux labels are outstanding.
 * **SELinux** is permissive during bring-up; remove `androidboot.selinux=permissive`
   and the permissive domains before shipping.
-* **Vorbis playback** is unavailable by choice (Codec2 disabled to stop the
-  ION SIGBUS).
+* **Codec2 / Vorbis**: kernel commit `3d6c8ef` routes Codec2's wildcard ION
+  heap mask to the multimedia heap, and `debug.stagefright.ccodec` is enabled
+  again; confirm `c2.android.vorbis.decoder` playback and that SystemUI and
+  `system_server` no longer SIGBUS on device. The OMX software Vorbis decoder
+  (`OMX.google.vorbis.decoder`) remains installed as a fallback.
 * The 8.1 vendor blobs are the highest-risk part of the port. Under full VNDK
   a vendor binary may not resolve `/system/lib[64]` libraries unless they are
   LLNDK/VNDK; a "library not found" failure needs another `VENDOR_CORE_LIBS`
