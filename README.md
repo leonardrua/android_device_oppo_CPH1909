@@ -1155,6 +1155,20 @@ line has none. `kpoc_charger.rc` then starts the stock charger, which draws
 the percentage animation to fb0 itself. `compat/showlogo_abi` covers the
 stock charger's 8.1 SurfaceFlinger ABI imports.
 
+That was still not sufficient on its own: the 32-bit `kpoc_charger` also
+DT_NEEDED `libsuspend.so`, which was not in the image at all. The linker
+aborted its exec ("library \"libsuspend.so\" not found"), init kept
+restarting the class-`charger` service, and the phone stayed on the LK
+bolt logo. `libsuspend` is not a blob to extract -- it is the AOSP module
+in `system/core/libsuspend` -- so `device.mk` now installs it from source
+in both multilibs and `BoardConfig.mk` sets
+`BOARD_CHARGER_ENABLE_SUSPEND := true` so the AOSP charger/healthd link
+it as on stock. No `/logo` mount is needed for the animation graphics:
+`libshowlogo.so`'s `anim_logo_init` reads the fstab
+(`fs_mgr_read_fstab_default`, which finds `/vendor/etc/fstab.mt6765`
+here, already mounted by first-stage init), looks up the `/logo` entry
+and opens its by-name block device directly.
+
 ### Power / double-tap-to-wake
 
 The overlay enables `config_supportDoubleTapWake` (ColorOS handled it outside

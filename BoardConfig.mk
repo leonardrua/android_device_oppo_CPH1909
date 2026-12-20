@@ -320,6 +320,15 @@ BOARD_USES_MTK_GPS := true
 BOARD_HAS_MTK_RIL := true
 ENABLE_VENDOR_RIL_SERVICE := true
 
+# Charger
+#
+# Let the AOSP charger/healthd link libsuspend (system/core/healthd/Android.mk
+# gates it, and the CHARGER_ENABLE_SUSPEND define, on this flag) so they can
+# autosuspend while charging, matching the stock build whose /system/lib
+# shipped libsuspend.so. kpoc_charger needs the library independently of this
+# flag; device.mk installs the source module in both multilibs.
+BOARD_CHARGER_ENABLE_SUSPEND := true
+
 # Recovery
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.mt6765

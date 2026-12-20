@@ -404,6 +404,26 @@ PRODUCT_PACKAGES += \
     libhwbinder \
     libhwbinder.vendor
 
+# Offline charging: source-built libsuspend for the stock kpoc_charger
+#
+# The 32-bit /system/bin/kpoc_charger has DT_NEEDED libsuspend.so (its
+# autosuspend_enable()/autosuspend_disable() calls) and stock 8.1 shipped
+# that library in /system/lib. It is not a blob to extract: libsuspend is
+# the AOSP module in system/core/libsuspend. This tree dropped the stock
+# copy expecting the platform module to be installed instead, but nothing
+# pulled it in -- it is not in base_system.mk, and system/core/healthd
+# only links it (and the charger with it) when
+# BOARD_CHARGER_ENABLE_SUSPEND := true (see BoardConfig.mk). With the
+# library absent the dynamic linker aborted kpoc_charger's exec, init
+# kept restarting the class-charger service, and with the phone off and
+# the charger connected the display stayed on the LK bolt logo forever.
+# Install both multilibs explicitly, the same way
+# libavservices_minijail_vendor is listed above; kpoc_charger is 32-bit
+# and needs /system/lib/libsuspend.so.
+PRODUCT_PACKAGES += \
+    libsuspend:32 \
+    libsuspend:64
+
 # libstdc++ for the 8.1 vendor blobs
 #
 # 126 vendor ELFs DT_NEEDED libstdc++.so (camera stack, IMS/modem daemons,
