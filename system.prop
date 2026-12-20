@@ -63,3 +63,11 @@ ro.mtk_perf_response_time=1
 # Disable adbd's nonblocking FunctionFS path (adb/daemon/usb.cpp:740-748).
 persist.adb.nonblocking_ffs=0
 ro.adb.nonblocking_ffs=0
+
+# RescueParty
+# Stock CPH1909 ships persist.sys.disable_rescue=true in both
+# system/build_default.prop and vendor/build_185*.prop. Without it, a
+# persistent-app crash loop escalates RescueParty to LEVEL_FACTORY_RESET,
+# which reboots into recovery with the "Power off / Shutting down..." dialog
+# (system_server runs setup-bcb, then writes sys.powerctl=reboot,recovery).
+persist.sys.disable_rescue=true

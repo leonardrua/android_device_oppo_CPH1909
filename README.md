@@ -274,6 +274,49 @@ To diagnose a fatal boot instead, use the MTK ram console, which preserves
 the previous boot's log: read `/proc/last_kmsg` or
 `/sys/fs/pstore/console-ramoops-0` from recovery.
 
+### RescueParty disabled (stock parity)
+
+Stock CPH1909 ColorOS ships `persist.sys.disable_rescue=true` in both
+`/system/build_default.prop` and `/vendor/build_185*.prop`. That property was
+missing from the port, so on a `userdebug` build RescueParty stayed enabled
+whenever USB was not `CONFIGURED` (it is only suppressed while `isUsbActive()`).
+A crash-looping persistent system app (or five `system_server` restarts in the
+60-minute boot window) then escalates `sys.rescue_level` to
+`LEVEL_FACTORY_RESET` (`4`). `RescueParty.executeRescueLevelInternal()` calls
+`RecoverySystem.rebootPromptAndWipeUserData()`, which runs
+`RecoverySystemService.rebootRecoveryWithCommand("--prompt_and_wipe_data")`:
+system_server starts `setup-bcb`, writes the BCB, then writes
+`sys.powerctl=reboot,recovery`. Because `sys.rescue_level == 4`,
+`ShutdownThread.showShutdownDialog()` takes the
+`RescueParty.isAttemptingFactoryReset()` branch and shows the `power_off`
+title with the `shutdown_progress` ("Shutting down…") message before
+rebooting straight into recovery.
+
+This is the exact sequence captured in the ram console after the spontaneous
+"Shutting down… → recovery" reboot at ~900 s uptime:
+
+```
+[  896.843] init: Received control message 'start' for 'setup-bcb' from pid: 992 (system_server)
+[  896.867] init: Service 'setup-bcb' (pid 9512) exited with status 0
+[  900.687] init: Received sys.powerctl='reboot,recovery' from pid: 992 (system_server)
+[  900.813] reboot: Restarting system with command 'recovery'
+[  904.813] mtk_rtc_common: rtc_mark_recovery
+```
+
+The trigger was a persistent system app repeatedly crashing. The build ships
+two `android:persistent="true"` vendor APKs in `android.uid.system`: stock
+`MMIGroup` (`com.factory.mmigroup`) and `sileadManager`
+(`com.silead.fingerprint`). The FP stack already replaced the Silead HAL; the
+stock APKs are not needed for daily use.
+
+`system.prop` now restores the stock
+`persist.sys.disable_rescue=true`, which is the same mitigation LineageOS and
+other custom ROMs apply during bring-up (e.g. the Lineage `sdm660-common`
+`Disable rescue party during bringup/Permissive SELinux` patch). It stops
+RescueParty from issuing the recovery reboot, but it does not fix whatever
+persistent app is crashing: those crashes are still logged in logcat and
+`/data/system/uiderrors.txt`.
+
 ## Android 10 porting notes
 
 ### MediaTek init scripts
