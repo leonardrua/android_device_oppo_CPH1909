@@ -833,13 +833,23 @@ wedged and tearing enrollment down aborted the shim because `cancel()`
 discarded HIDL `Return<>`s and the constructor used blocking `getService()`;
 the 2026-12-13 capture confirmed the vendor callback interface is oneway (the
 shim uses a 4-thread RPC pool) and the `on_error` null dereference caused the
-`do_enroll -> on_error+56` SIGSEGV. Remaining blocker: SenseTime's hardcoded
-OpenCL binaries are rejected by this ROM's libPVROCL (`IMGSRV: Invalid
-Binary`, `BCL_OCL_ERROR 254`) and `libstfaceunlockocl.so` `exit()`s instead of
-returning an error, so the vendor dies cleanly (no tombstone) at engine init.
-Enrollment cannot complete until SenseTime libs matched to this
-kernel/userspace GPU pair or a CPU/NEON build exists; no adb device is
-attached, so the refactored shim has only been host/build-verified so far.
+`do_enroll -> on_error+56` SIGSEGV.
+
+SenseTime OpenCL init failure (`IMGSRV: Invalid Binary`, `BCL_OCL_ERROR 254`,
+vendor exits in `conv_direct_allimg.cpp`): `libstfaceunlockocl.so` embeds two
+complete 315-kernel BEXE sets, v9 `GE8320` (`0x0d010009`) and v10 `GE8320p`
+(`0x0d01000a`). Two SDK checks (`0x4a3160` and `0x4a3ac8`, `cmp rX, #27; ble
+skip`) override the GPU name to `GE8320p` when `ro.build.version.sdk > 27`.
+Stock is SDK 27, LineageOS 17.1 is SDK 29, so the library switched to the
+v10 kernels, which this device's PowerVR OpenCL driver (`libPVROCL.so`,
+1.9@4971894) rejects: its BEXE parser only accepts magic `0x0d010009` and
+treats `0x0d01000a` as `Invalid Binary`. The v9 and v10 sets have the same
+313 kernel names, so `tools/patch-stface-unlock-ocl.py` (called by
+`extract-files.sh` on the stock 32-bit library, stock md5 `4e6af86b…`) turns
+both conditional branches into unconditional branches to the SDK <= 27 skip
+path, keeping the `GE8320` name and v9 kernels. End-to-end face enrollment /
+authentication on hardware is still unverified (no adb device attached at
+patch time; also the template DB is empty until enrollment completes).
 
 ## Connectivity
 

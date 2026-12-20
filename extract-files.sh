@@ -254,6 +254,17 @@ function blob_fixup() {
         vendor/bin/hw/vendor.oppo.hardware.biometrics.face@1.0-service)
             python3 "${MY_DIR}/tools/patch-face-service.py" "${2}"
             ;;
+        # SenseTime's face unlock OpenCL library ships both a v9 GE8320 and
+        # a v10 GE8320p kernel set. It switches to the v10 set when
+        # ro.build.version.sdk > 27 (the stock ROM is SDK 27). This device's
+        # powerVR OpenCL driver (libPVROCL, 1.9@4971894) only accepts v9 BEXE
+        # containers (magic 0x0d010009), so SDK 29 makes it reject every
+        # v10 kernel as "Invalid Binary" and the vendor face service aborts
+        # in conv_direct_allimg. Force the SDK <= 27 path so the v9 kernels
+        # are used. See tools/patch-stface-unlock-ocl.py.
+        vendor/lib/libstfaceunlockocl.so)
+            python3 "${MY_DIR}/tools/patch-stface-unlock-ocl.py" "${2}"
+            ;;
     esac
 }
 
