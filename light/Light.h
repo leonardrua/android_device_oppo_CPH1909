@@ -17,32 +17,19 @@
 #ifndef ANDROID_HARDWARE_LIGHT_V2_0_LIGHT_H
 #define ANDROID_HARDWARE_LIGHT_V2_0_LIGHT_H
 
-#include <android/hardware/light/2.0/ILight.h>
-#include <hardware/lights.h>
-#include <hidl/Status.h>
-#include <map>
+#include <array>
+#include <cstdint>
 #include <mutex>
-#include <vector>
+
+#include <android/hardware/light/2.0/ILight.h>
+#include <hidl/Status.h>
 
 using ::android::hardware::Return;
 using ::android::hardware::Void;
-using ::android::hardware::light::V2_0::Flash;
 using ::android::hardware::light::V2_0::ILight;
 using ::android::hardware::light::V2_0::LightState;
 using ::android::hardware::light::V2_0::Status;
 using ::android::hardware::light::V2_0::Type;
-
-typedef void (*LightStateHandler)(const LightState&);
-
-struct LightBackend {
-    Type type;
-    LightState state;
-    LightStateHandler handler;
-
-    LightBackend(Type type, LightStateHandler handler) : type(type), handler(handler) {
-        this->state.color = 0xff000000;
-    }
-};
 
 namespace android {
 namespace hardware {
@@ -50,13 +37,25 @@ namespace light {
 namespace V2_0 {
 namespace implementation {
 
+// Lights HAL for the OPPO CPH1909. The device has exactly one LED (the TDDI
+// lcd-backlight), so this is a single-light service: no backend table or
+// priority resolution is needed. See Light.cpp for the hardware facts and
+// the brightness-curve design.
 class Light : public ILight {
   public:
+    Light();
+
     Return<Status> setLight(Type type, const LightState& state) override;
     Return<void> getSupportedTypes(getSupportedTypes_cb _hidl_cb) override;
 
   private:
-    std::mutex globalLock;
+    std::mutex lock_;
+    const uint32_t maxBrightness_;
+    // Perceptual curve: framework brightness byte (0..255) -> kernel value
+    // (0..maxBrightness_), built once at construction. See Light.cpp.
+    const std::array<uint32_t, 256> curve_;
+    uint32_t lastBrightness_ = 0;
+    bool hasLastBrightness_ = false;
 };
 
 }  // namespace implementation

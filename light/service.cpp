@@ -17,6 +17,7 @@
 #define LOG_TAG "android.hardware.light@2.0-service.CPH1909"
 
 #include <hidl/HidlTransportSupport.h>
+#include <log/log.h>
 
 #include "Light.h"
 

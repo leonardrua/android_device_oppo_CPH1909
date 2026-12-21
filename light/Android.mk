@@ -22,6 +22,7 @@ LOCAL_SHARED_LIBRARIES := \
     libhardware \
     libhidlbase \
     liblog \
+    libm \
     libutils \
     android.hardware.light@2.0
 

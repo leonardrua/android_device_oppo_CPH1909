@@ -21,13 +21,20 @@
          ================================================================ -->
     <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">4000</integer>
+    <!-- Stock table is 8/22/48/78/128/206/255. The items below are those
+         bytes inverse-transformed through the lights HAL's gamma curve
+         (kernel = 1 + round(2046 * ((byte - 1) / 254)^2.2), see
+         device/oppo/CPH1909/light/Light.cpp) so each lux anchor produces
+         the same kernel luminance as the stock linear mapping did:
+         8->50, 22->83, 48->119, 78->149, 128->186, 206->231, 255->255
+         (within a few kernel steps of 2047). -->
     <integer-array name="config_autoBrightnessLcdBacklightValues">
-        <item>8</item>
-        <item>22</item>
-        <item>48</item>
-        <item>78</item>
-        <item>128</item>
-        <item>206</item>
+        <item>50</item>
+        <item>83</item>
+        <item>119</item>
+        <item>149</item>
+        <item>186</item>
+        <item>231</item>
         <item>255</item>
     </integer-array>
     <integer-array name="config_autoBrightnessLevels">
@@ -42,10 +49,14 @@
     <bool name="config_automatic_brightness_available">true</bool>
     <string name="config_icon_mask">M50 0C77.6 0 100 22.4 100 50C100 77.6 77.6 100 50 100C22.4 100 0 77.6 0 50C0 22.4 22.4 0 50 0Z</string>
     <string name="config_mainBuiltInDisplayCutout">M -105,0 L -105,55 L 105,55 L 105,0 Z</string>
-    <integer name="config_screenBrightnessDark">2</integer>
-    <integer name="config_screenBrightnessDim">2</integer>
-    <integer name="config_screenBrightnessDoze">2</integer>
-    <integer name="config_screenBrightnessSettingDefault">44</integer>
+    <!-- Inverse-gamma-transformed like the auto table above so the intended
+         luminances survive the HAL curve: stock Dark/Dim/Doze=2 -> 21,
+         stock SettingDefault=44 -> 114. SettingMinimum=1 is the curve
+         endpoint and is unchanged. -->
+    <integer name="config_screenBrightnessDark">21</integer>
+    <integer name="config_screenBrightnessDim">21</integer>
+    <integer name="config_screenBrightnessDoze">21</integer>
+    <integer name="config_screenBrightnessSettingDefault">114</integer>
     <integer name="config_screenBrightnessSettingMinimum">1</integer>
     <bool name="config_showNavigationBar">true</bool>
     <bool name="config_unplugTurnsOnScreen">true</bool>

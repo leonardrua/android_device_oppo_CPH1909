@@ -17,172 +17,140 @@
 /*
  * Custom lights HAL for the OPPO CPH1909 (A5s, MT6765), adapted from the
  * LineageOS light@2.0 template used by xiaomi-lotus (lineage-17.1) and
- * oppo OP4BFB (lineage-20).
+ * oppo OP4BFB (lineage-20), then reworked for this device's single LED.
  *
  * Hardware (authoritative kernel DTS oppo6765_18511.dts + mtk_leds_drv.c):
  *   - The only registered LED is lcd-backlight (led@6, led_mode=4, TDDI panel
  *     brightness control). red/green/blue/jogball/keyboard/button are all
  *     led_mode=0 (MT65XX_LED_MODE_NONE) and are skipped at led_classdev_register,
  *     so there is NO notification LED and NO button backlight (the A5s uses
- *     on-screen navigation keys).
- *   - The MTK LED class does not set max_brightness, so led-class.c defaults it
- *     to LED_FULL. With VENDOR_EDIT (set in BoardConfig.mk, as in the stock
- *     kernel build.sh) LED_FULL is 2047 (include/linux/leds.h), so
- *     /sys/class/leds/lcd-backlight/brightness is 0..2047 and this HAL scales
- *     the AOSP 0..255 range to the sysfs max read at runtime. Hardcoding 255
- *     here capped the panel at ~1/8 of its range (dimmer than stock).
+ *     on-screen navigation keys). This HAL therefore advertises BACKLIGHT
+ *     only and returns LIGHT_NOT_SUPPORTED for everything else.
+ *   - The MTK LED class does not set max_brightness, so led-class.c defaults
+ *     it to LED_FULL. With VENDOR_EDIT (set in BoardConfig.mk, as in the
+ *     stock kernel build.sh) LED_FULL is 2047, and the kernel PWM path applies
+ *     the value verbatim (disp_pwm_level_remap() is the identity on this
+ *     tree), so /sys/class/leds/lcd-backlight/brightness is a linear
+ *     0..2047 luminance control. The maximum is read from sysfs at startup
+ *     rather than hardcoded, so the full range is used on either kernel
+ *     configuration.
  *
- * Therefore this HAL advertises and handles BACKLIGHT only. Notification /
- * battery / attention lights are reported as LIGHT_NOT_SUPPORTED rather than
- * writing to a non-existent LED.
+ * Brightness curve
+ * ----------------
+ * The framework speaks in bytes (0..255) and maps both the manual slider
+ * and the auto-brightness lux table linearly onto that byte. Panel
+ * luminance is linear in the kernel value, but perceived brightness is
+ * not: equal absolute steps near black look like jumps, while equal steps
+ * near white are invisible. The old linear mapping therefore felt coarse
+ * at the low end.
+ *
+ * This HAL applies a gamma curve when scaling byte -> kernel:
+ *
+ *     kernel = 1 + round((max - 1) * ((byte - 1) / 254) ^ 2.2)   (byte >= 1)
+ *     kernel = 0                                                  (byte == 0)
+ *
+ * Precomputed into a 256-entry table at construction. Endpoints are
+ * preserved (byte 1 -> 1, byte 255 -> max) and the table is monotonic.
+ * With max=2047 the low end spreads out (bytes 1..32 -> kernel 1..21
+ * instead of 1..251), which is where the slider needed the resolution.
+ *
+ * Because the framework's byte-domain constants (auto-brightness table,
+ * default/dim/dark brightness) were tuned for a linear HAL, the overlay
+ * inverse-transforms them through this curve so every stock luminance is
+ * preserved (see overlay config.xml). The slider then feels linear
+ * perceptually while auto-brightness keeps its stock lux -> luminance
+ * behaviour at the table anchors.
  */
 
 #define LOG_TAG "android.hardware.light@2.0-service.CPH1909"
 
-#include <log/log.h>
-
 #include "Light.h"
 
+#include <fcntl.h>
+#include <log/log.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cmath>
+#include <cstring>
 #include <fstream>
-
-#define LCD_LED         "/sys/class/leds/lcd-backlight/"
-#define BRIGHTNESS      "brightness"
-
-/* Fallback if the sysfs max_brightness node cannot be read. */
-#define DEFAULT_MAX_LCD_BRIGHTNESS    255
+#include <string>
+#include <vector>
 
 namespace {
-/*
- * Write value to path and close file.
- */
-static void set(std::string path, std::string value) {
-    std::ofstream file(path);
 
-    if (!file.is_open()) {
-        ALOGW("failed to write %s to %s", value.c_str(), path.c_str());
-        return;
+constexpr const char* kLcdBrightnessPath = "/sys/class/leds/lcd-backlight/brightness";
+constexpr const char* kLcdMaxBrightnessPath = "/sys/class/leds/lcd-backlight/max_brightness";
+
+// Only used if max_brightness cannot be read. On this device's kernel build
+// (VENDOR_EDIT=1) LED_FULL is 2047; led-class defaults max_brightness to it,
+// so 2047 is the correct fallback rather than the AOSP 255.
+constexpr uint32_t kFallbackMaxBrightness = 2047;
+
+// Perceptual exponent for the byte -> kernel curve. See the file header.
+constexpr double kGamma = 2.2;
+
+uint32_t readMaxBrightness() {
+    std::ifstream file(kLcdMaxBrightnessPath);
+    uint32_t value = 0;
+    if (file.is_open() && (file >> value) && value > 0) {
+        return value;
     }
-
-    file << value;
+    ALOGW("Could not read %s, falling back to %u", kLcdMaxBrightnessPath,
+          kFallbackMaxBrightness);
+    return kFallbackMaxBrightness;
 }
 
-static void set(std::string path, int value) {
-    set(path, std::to_string(value));
+std::array<uint32_t, 256> buildCurve(uint32_t maxBrightness) {
+    std::array<uint32_t, 256> curve{};
+    curve[0] = 0;
+    if (maxBrightness <= 1) {
+        for (size_t i = 1; i < curve.size(); ++i) {
+            curve[i] = maxBrightness;
+        }
+        return curve;
+    }
+    for (size_t i = 1; i < curve.size(); ++i) {
+        const double t = static_cast<double>(i - 1) / 254.0;
+        const long scaled = std::lround(
+                static_cast<double>(maxBrightness - 1) * std::pow(t, kGamma));
+        const uint32_t kernel = 1 + static_cast<uint32_t>(scaled);
+        curve[i] = kernel > maxBrightness ? maxBrightness : kernel;
+    }
+    return curve;
 }
 
-static uint32_t getBrightness(const LightState& state) {
-    uint32_t alpha, red, green, blue;
-
-    /*
-     * Extract brightness from AARRGGBB.
-     */
-    alpha = (state.color >> 24) & 0xFF;
-    red = (state.color >> 16) & 0xFF;
-    green = (state.color >> 8) & 0xFF;
-    blue = state.color & 0xFF;
-
-    /*
-     * Scale RGB brightness using Alpha brightness.
-     */
-    red = red * alpha / 0xFF;
-    green = green * alpha / 0xFF;
-    blue = blue * alpha / 0xFF;
-
+// Framework luminance byte (0..255) from an AARRGGBB light color: scale RGB
+// by alpha, then apply the standard Rec.601 luma weights. The framework
+// packs the requested brightness into all three channels, so for BACKLIGHT
+// this returns that byte unchanged.
+uint32_t luminanceByte(const LightState& state) {
+    const uint32_t alpha = (state.color >> 24) & 0xFF;
+    const uint32_t red = ((state.color >> 16) & 0xFF) * alpha / 0xFF;
+    const uint32_t green = ((state.color >> 8) & 0xFF) * alpha / 0xFF;
+    const uint32_t blue = (state.color & 0xFF) * alpha / 0xFF;
     return (77 * red + 150 * green + 29 * blue) >> 8;
 }
 
-static inline uint32_t scaleBrightness(uint32_t brightness, uint32_t maxBrightness) {
-    if (brightness == 0) {
-        return 0;
+bool writeBrightness(uint32_t value) {
+    const std::string text = std::to_string(value);
+    const int fd = ::open(kLcdBrightnessPath, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        ALOGW("Failed to open %s: %s", kLcdBrightnessPath, std::strerror(errno));
+        return false;
     }
-
-    return (brightness - 1) * (maxBrightness - 1) / (0xFF - 1) + 1;
-}
-
-static inline uint32_t getScaledBrightness(const LightState& state, uint32_t maxBrightness) {
-    return scaleBrightness(getBrightness(state), maxBrightness);
-}
-
-/*
- * Actual lcd-backlight range.  With VENDOR_EDIT the kernel's LED_FULL is
- * 2047 and led-class defaults max_brightness to it; without, it is 255.
- * Read it from sysfs once and scale the AOSP 0..255 range to it, so the
- * panel reaches full brightness on either kernel configuration.
- */
-static uint32_t getMaxBrightness() {
-    static uint32_t maxBrightness = 0;
-
-    if (maxBrightness == 0) {
-        std::ifstream file(LCD_LED "max_brightness");
-        uint32_t value = DEFAULT_MAX_LCD_BRIGHTNESS;
-        if (file.is_open()) {
-            file >> value;
-        }
-        maxBrightness = value ? value : DEFAULT_MAX_LCD_BRIGHTNESS;
-        ALOGI("lcd-backlight max_brightness = %u", maxBrightness);
+    const ssize_t written = ::write(fd, text.data(), text.size());
+    const int savedErrno = errno;
+    ::close(fd);
+    if (written != static_cast<ssize_t>(text.size())) {
+        ALOGW("Failed to write %u to %s: %s", value, kLcdBrightnessPath,
+              std::strerror(savedErrno));
+        return false;
     }
-    return maxBrightness;
+    return true;
 }
 
-static void handleBacklight(const LightState& state) {
-    uint32_t brightness = getScaledBrightness(state, getMaxBrightness());
-    set(LCD_LED BRIGHTNESS, brightness);
-}
-
-static inline bool isStateLit(const LightState& state) {
-    return state.color & 0x00ffffff;
-}
-
-static inline bool isStateEqual(const LightState& first, const LightState& second) {
-    if (first.color == second.color && first.flashMode == second.flashMode &&
-            first.flashOnMs == second.flashOnMs && first.flashOffMs == second.flashOffMs &&
-            first.brightnessMode == second.brightnessMode) {
-        return true;
-    }
-
-    return false;
-}
-
-/* CPH1909 has only the LCD backlight; keep sorted in order of importance. */
-static std::vector<LightBackend> backends = {
-    { Type::BACKLIGHT, handleBacklight },
-};
-
-static LightStateHandler findHandler(Type type) {
-    for (const LightBackend& backend : backends) {
-        if (backend.type == type) {
-            return backend.handler;
-        }
-    }
-
-    return nullptr;
-}
-
-static LightState findLitState(LightStateHandler handler) {
-    LightState emptyState;
-
-    for (const LightBackend& backend : backends) {
-        if (backend.handler == handler) {
-            if (isStateLit(backend.state)) {
-                return backend.state;
-            }
-
-            emptyState = backend.state;
-        }
-    }
-
-    return emptyState;
-}
-
-static void updateState(Type type, const LightState& state) {
-    for (LightBackend& backend : backends) {
-        if (backend.type == type) {
-            backend.state = state;
-        }
-    }
-}
-
-}  // anonymous namespace
+}  // namespace
 
 namespace android {
 namespace hardware {
@@ -190,43 +158,34 @@ namespace light {
 namespace V2_0 {
 namespace implementation {
 
-Return<Status> Light::setLight(Type type, const LightState& state) {
-    /* Lock global mutex until light state is updated. */
-    std::lock_guard<std::mutex> lock(globalLock);
+Light::Light()
+      : maxBrightness_(readMaxBrightness()), curve_(buildCurve(maxBrightness_)) {
+    ALOGI("lcd-backlight max_brightness = %u", maxBrightness_);
+}
 
-    LightStateHandler handler = findHandler(type);
-    if (!handler) {
-        /* If no handler has been found, then the type is not supported. */
+Return<Status> Light::setLight(Type type, const LightState& state) {
+    if (type != Type::BACKLIGHT) {
         return Status::LIGHT_NOT_SUPPORTED;
     }
 
-    /* Find the old state of the current handler. */
-    LightState oldState = findLitState(handler);
+    std::lock_guard<std::mutex> lock(lock_);
+    const uint32_t kernelBrightness = curve_[luminanceByte(state)];
 
-    /* Update the cached state value for the current type. */
-    updateState(type, state);
-
-    /* Find the new state of the current handler. */
-    LightState newState = findLitState(handler);
-
-    if (isStateEqual(oldState, newState)) {
+    // The framework re-sends the state on unrelated changes; avoid redundant
+    // sysfs writes (and the PWM register traffic behind them).
+    if (hasLastBrightness_ && kernelBrightness == lastBrightness_) {
         return Status::SUCCESS;
     }
-
-    handler(newState);
-
+    if (!writeBrightness(kernelBrightness)) {
+        return Status::UNKNOWN;
+    }
+    lastBrightness_ = kernelBrightness;
+    hasLastBrightness_ = true;
     return Status::SUCCESS;
 }
 
 Return<void> Light::getSupportedTypes(getSupportedTypes_cb _hidl_cb) {
-    std::vector<Type> types;
-
-    for (const LightBackend& backend : backends) {
-        types.push_back(backend.type);
-    }
-
-    _hidl_cb(types);
-
+    _hidl_cb(std::vector<Type>{Type::BACKLIGHT});
     return Void();
 }
 

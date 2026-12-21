@@ -494,8 +494,10 @@ configuration; 19 excluded as ROM policy; 537 identical; 4 added capability
 overrides).
 
 * `frameworks/base/core/res/res/values/config.xml` — display and
-  auto-brightness (stock lux/backlight tables; AOSP ships them empty, which
-  disables auto-brightness), waterdrop cutout, navigation bar, ACCDET audio
+  auto-brightness (stock lux table, with backlight values
+  inverse-gamma-transformed for the HAL curve — see *Lights HAL*; AOSP
+  ships the tables empty, which disables auto-brightness), waterdrop
+  cutout, navigation bar, ACCDET audio
   jack (`config_useDevInputEventForAudioJack=true`), proximity suspend,
   MediaTek `networkAttributes`, MMS UA, Wi-Fi capabilities/RSSI thresholds,
   tether regexes, Bluetooth HFP/power, multi-user, `config_num_physical_slots=2`,
@@ -520,11 +522,30 @@ registered LED on this device is `lcd-backlight` (TDDI brightness); there is
 no notification LED and no button backlight, so the HAL advertises
 **BACKLIGHT only** and returns `LIGHT_NOT_SUPPORTED` for the rest.
 With `VENDOR_EDIT=1` (see *Building > Kernel*), the kernel's `LED_FULL` is
-2047 and led-class defaults `max_brightness` to it, so the HAL scales the
-AOSP 0..255 range to the sysfs maximum read at runtime (2047); without the
-flag the panel capped at 255/2047 and looked much dimmer than stock. The
+2047 and led-class defaults `max_brightness` to it; the HAL reads the sysfs
+maximum at startup (2047 on this kernel) instead of assuming it. The
 camera flash LED is driven by the kernel `flashlights-oppo` driver
 (`/dev/flashlight`), not this HAL.
+
+The HAL is a single-light service (no backend/priority table): it reads
+`max_brightness` once, precomputes a 256-entry brightness curve, dedupes
+unchanged values so redundant framework updates cost no sysfs/PWM writes,
+and reports write failures as `Status::UNKNOWN` instead of silently
+succeeding.
+
+Brightness curve: the kernel PWM value is linear in luminance
+(`disp_pwm_level_remap()` is the identity on this tree), while the
+framework byte (manual slider and auto-brightness table alike) was mapped
+linearly onto it — perceptually coarse near black. The HAL therefore
+scales byte → kernel with a gamma curve,
+`1 + round((max-1) * ((byte-1)/254)^2.2)` (endpoints preserved), spreading
+the low end (bytes 1–32 → kernel 1–21 at max 2047). The overlay's
+byte-domain constants are inverse-transformed through the same curve so
+stock luminances survive: auto-brightness values
+8/22/48/78/128/206/255 → 50/83/119/149/186/231/255, SettingDefault
+44 → 114, Dark/Dim/Doze 2 → 21 (each within a few kernel steps of the
+stock linear value; see the comments in the overlay `config.xml` and
+`light/Light.cpp`).
 
 ### Input key layouts
 
