@@ -36,7 +36,14 @@
  *
  *   - FINGERPRINT_TEMPLATE_ENUMERATING: if enumerate() returned success and
  *     no terminal callback arrives within 500 ms, synthesize fid=0,
- *     remaining=0.
+ *     remaining=0. Any further enumerated notices for that operation are
+ *     then swallowed: BiometricServiceBase removes the current client on
+ *     remaining==0, so a late real terminator would kill an active
+ *     enroll/authenticate. (The synthesized empty result is also why
+ *     framework template cleanup is disabled for this device via
+ *     config_cleanupUnusedFingerprints=false: Egis enumerate delivery can
+ *     exceed the grace period after a cold boot, and cleanup would delete
+ *     the whole framework template list on the synthesized fid=0.)
  *   - FINGERPRINT_ERROR/CANCELED: if cancel() returned success while an
  *     operation is active and no error notify arrives within 250 ms,
  *     synthesize FINGERPRINT_ERROR_CANCELED.
@@ -213,16 +220,20 @@ static void shim_notify(const fingerprint_msg_t *msg) {
             break;
 
         case FINGERPRINT_TEMPLATE_ENUMERATING:
-            if (msg->data.enumerated.remaining_templates == 0) {
-                if (g_state.enum_synth_fired &&
-                    msg->data.enumerated.finger.fid == 0) {
-                    /* Duplicate empty-gallery terminator we synthesized. */
-                    g_state.enum_synth_fired = false;
-                    forward = false;
-                } else {
-                    g_state.enum_terminal_seen = true;
-                    g_state.enum_watch_armed = false;
-                }
+            if (g_state.enum_synth_fired) {
+                /* Late callback for an enumerate we already terminated with
+                 * a synthesized fid=0/remaining=0 (the Egis HAL delivers its
+                 * real callbacks from its own thread, potentially long after
+                 * enumerate() returned). Forwarding it is destructive:
+                 * BiometricServiceBase.handleEnumerate() removes the CURRENT
+                 * client on remaining==0, so a stray late terminator kills an
+                 * active enroll/authenticate and the sensor appears dead.
+                 * Swallow every further enumerated notice until the next
+                 * enumerate() begins a new generation. */
+                forward = false;
+            } else if (msg->data.enumerated.remaining_templates == 0) {
+                g_state.enum_terminal_seen = true;
+                g_state.enum_watch_armed = false;
             }
             break;
 

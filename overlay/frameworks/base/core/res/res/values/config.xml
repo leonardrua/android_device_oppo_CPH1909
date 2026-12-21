@@ -151,6 +151,17 @@
          ================================================================ -->
     <integer name="config_faceMaxTemplatesPerUser">1</integer>
 
+    <!-- The Egis HAL's enumerate is slow to deliver real callbacks after a
+         cold boot (TEE user-cache sync) and omits terminal callbacks, so the
+         shim's synthesized empty terminator can reach Android 10's template
+         cleanup first. Cleanup would then delete every framework-known
+         fingerprint ("Removing dangling template from framework") and the
+         Settings list comes back empty after each reboot. Templates are only
+         ever added/removed through the framework, so the HAL/framework sync
+         pass is unnecessary here; disable it. See biometrics/fingerprint/
+         fingerprint.c and the README Fingerprint section. -->
+    <bool name="config_cleanupUnusedFingerprints">false</bool>
+
 
     <!-- ================================================================
          Multi-user UI

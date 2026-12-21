@@ -786,6 +786,25 @@ On this hardware unit:
   confirmation pending (the Silead path cannot be exercised on this
   Egis unit).
 
+* Templates vanished after every reboot (reported 2026-12-21): enrollment
+  and unlock worked within a boot, but after a reboot `Settings` listed no
+  fingerprints and fingerprint unlock failed; a later re-enroll attempt
+  also appeared dead ("sensor does not sense"). Root cause is the Android
+  10 template-cleanup enumerate at HAL connect
+  (`BiometricServiceBase.doTemplateCleanupForUser`): it deletes every
+  framework-known template the HAL does not report back. After a cold
+  boot the Egis HAL is slow to deliver real enumerate callbacks (TEE
+  user-cache sync in `libRbsFlow`), so the shim's 500 ms synthesized
+  `fid=0, remaining=0` terminator reached the cleanup client first and
+  the framework wiped its whole template list. The HAL's real callbacks
+  then arrived late and, forwarded after the synthesized terminator,
+  terminated whatever client was current — including an enroll — which
+  is the dead-sensor symptom. Fixes: the overlay sets
+  `config_cleanupUnusedFingerprints=false` (templates are only
+  added/removed through the framework, so the sync pass is unnecessary),
+  and the shim now swallows all enumerated notices for an operation after
+  it synthesizes a terminator, until the next `enumerate()`.
+
 ### Face
 
 Face unlock is userspace-only on CPH1909 (no face driver in the authoritative
