@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Mon, 21 Dec 2026 00:00:00 +0800
+Subject: [PATCH] core: exempt libnativehelper.so from APEX libs check (CPH1909)
+
+libnativehelper is a Runtime APEX native_shared_lib, but this device's
+VENDOR_CORE_LIBS copy rules install vendor copies of it for 8.1 blobs
+that DT_NEEDED it in the vendor namespace (libem_camera_jni.so,
+libwapi_cert.so), with prerequisites on
+$(TARGET_OUT)/lib{,64}/libnativehelper.so.
+
+A bacon/target-files build ships the vendor copies without a real file
+in /system (only the APEX payload; zygote resolves libnativehelper
+through the runtime-namespace fallback already in ld.config), but a
+default-goal build (bare `mka`) builds ALL_DEFAULT_INSTALLED_MODULES
+first, Soong installs the real /system file to satisfy the copies, and
+the on-disk check-apex-libs-absence then fails the systemimage recipe
+with "APEX libraries found in system image: lib/libnativehelper.so,
+lib64/libnativehelper.so".
+
+A real /system/libnativehelper.so is a supported configuration for this
+device (see the ld.config libart.so whitelist stamp in
+device/oppo/CPH1909/Android.mk). Exempt just this library; the "%" form
+matches both the on-disk find pattern and the installed-files filter.
+Keep the check active for every other APEX library. (Setting
+APEX_LIBS_ABSENCE_CHECK_EXCLUDE from the device tree does not work:
+main.mk resets it with := after the board config/device makefiles have
+been read.)
+
+---
+diff --git a/core/main.mk b/core/main.mk
+index e8a1c4f8ae..d07d896d32 100644
+--- a/core/main.mk
++++ b/core/main.mk
+@@ -1230,6 +1230,22 @@ APEX_LIBS_ABSENCE_CHECK_EXCLUDE += lib/arm lib/arm64
+ # Exclude vndk-* subdirectories which contain prebuilts from older releases.
+ APEX_LIBS_ABSENCE_CHECK_EXCLUDE += lib/vndk-% lib64/vndk-%
+ 
++# Device-specific exemption (OPPO CPH1909, device/oppo/CPH1909 patches/0012):
++# libnativehelper.so is a Runtime APEX native_shared_lib, but this device's
++# VENDOR_CORE_LIBS copy rules install vendor copies of it for 8.1 blobs that
++# DT_NEEDED it in the vendor namespace (libem_camera_jni.so,
++# libwapi_cert.so), with prerequisites on $(TARGET_OUT)/lib{,64}/libnativehelper.so.
++# A bacon/target-files build ships the vendor copies without a real file in
++# /system (only the APEX payload; zygote resolves libnativehelper through the
++# runtime-namespace fallback already in ld.config), but a default-goal build
++# (bare `mka`) builds ALL_DEFAULT_INSTALLED_MODULES first, Soong installs the
++# real /system file to satisfy the copies, and the on-disk check fails the
++# systemimage recipe. A real /system/libnativehelper.so is a supported
++# configuration for this device (see the ld.config libart.so whitelist stamp
++# in device/oppo/CPH1909/Android.mk). Exempt just this library; the "%" form
++# matches both the on-disk find pattern and the installed-files filter.
++APEX_LIBS_ABSENCE_CHECK_EXCLUDE += lib/libnativehelper.so% lib64/libnativehelper.so%
++
+ ifdef DISABLE_APEX_LIBS_ABSENCE_CHECK
+   check-apex-libs-absence :=
+   check-apex-libs-absence-on-disk :=

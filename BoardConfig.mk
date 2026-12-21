@@ -384,6 +384,13 @@ BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 BUILD_BROKEN_USES_BUILD_COPY_HEADERS := true
 BUILD_BROKEN_ENFORCE_SYSPROP_OWNER := true
 
+# APEX libs absence check: libnativehelper.so is exempted by
+# patches/0012-apex-libs-exemption-libnativehelper.patch (build/make).
+# Setting APEX_LIBS_ABSENCE_CHECK_EXCLUDE from here does not work --
+# main.mk resets it with `:=` after the board config has been read. See
+# the patch for why this one Runtime-APEX library must be allowed as a
+# real /system file for this device.
+
 # Put PRODUCT_DEFAULT_PROPERTY_OVERRIDES (including ro.mtkrc.path) in
 # /vendor/default.prop. init's property_load_boot_defaults() reads that file
 # unconditionally, before it parses the boot scripts, which is exactly when the

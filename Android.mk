@@ -231,6 +231,11 @@ $(foreach lib,$(VENDOR_CORE_LIBS),$(eval $(call copy-vendor-core-lib,$(lib))))
 
 ALL_DEFAULT_INSTALLED_MODULES += $(VENDOR_CORE_LIB_COPIES)
 
+# Note: libnativehelper.so in the list above is a Runtime APEX library; a
+# real /system/lib{,64}/libnativehelper.so (installed to satisfy the copy
+# prerequisite under default-goal builds) is exempted from the APEX libs
+# absence check by patches/0012 in this tree. See that patch.
+
 # libskia.so / libMMListParser.so / libgraphics2d_ext.so: LOS 17.1 builds libskia
 # as cc_library_static (no .so), but the 8.1 vendor blob libhwuiext.so DT_NEEDEDs
 # libskia.so, which in turn DT_NEEDEDs the MTK-only libMMListParser.so (reads

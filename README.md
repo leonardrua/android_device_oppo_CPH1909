@@ -65,6 +65,13 @@ mka bacon
 `add_lunch_combo` is not used (obsolete in Android 10); lunch choices come
 from `COMMON_LUNCH_CHOICES`.
 
+A bare `mka` (default goal, not `mka bacon`) also works:
+`patches/0012-apex-libs-exemption-libnativehelper.patch` exempts
+`libnativehelper.so` from the APEX libs absence check, because the
+default goal builds the `VENDOR_CORE_LIBS` copies first, which installs
+that Runtime-APEX library as a real `/system/lib{,64}` file and would
+otherwise fail the `systemimage` recipe. See the patch header.
+
 ### Kernel
 
 The device tree carries **no prebuilt kernel**. `BoardConfig.mk` sets:
