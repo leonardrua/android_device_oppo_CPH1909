@@ -79,13 +79,16 @@ BOARD_RAMDISK_OFFSET := 0x14f88000
 BOARD_KERNEL_TAGS_OFFSET := 0x13f88000
 BOARD_KERNEL_PAGESIZE := 2048
 
-# androidboot.hardware=mt6765 supplies the hardware name used to find
-# /fstab.mt6765 in the boot ramdisk. The kernel DT has no usable fstab here
-# (the captured boot log reports ReadFstabFromDt() failing), so first-stage
-# init reads the ramdisk copy, mounts /system, switches root to it, and then
-# mounts /vendor and /odm. Second-stage init also uses the hardware property to
-# import /vendor/etc/init/hw/init.mt6765.rc; without it, the MediaTek services
-# and mount_all actions are not loaded.
+# androidboot.hardware=mt6765 gives us ro.hardware=mt6765. Second-stage init
+# uses it to import the stock /vendor/etc/init/hw/init.mt6765.rc:
+#   import /vendor/etc/init/hw/init.${ro.hardware}.rc
+# Every MediaTek service and the mount_all for this device live in that file,
+# and fs_mgr uses the same property to locate /vendor/etc/fstab.mt6765.
+#
+# First-stage mount does not depend on it here: init prefers the kernel DT
+# fstab, which is present in mt6765.dts (see fstab.mt6765 for the full path).
+# Without the property, however, second-stage init has no MediaTek services and
+# the device boots to an empty init and hangs.
 #
 # BRING-UP ONLY -- remove androidboot.selinux before shipping. Initial bring-up
 # builds run SELinux in permissive mode so early boot can get past policy gaps.
@@ -141,12 +144,11 @@ TARGET_COPY_OUT_ODM := odm
 # Metadata partition: FDE key storage on this device.
 BOARD_USES_METADATA_PARTITION := true
 
-# Directories that must exist in the root of the system image. First-stage
-# init switches root to this image before mounting /vendor, so /vendor must
-# exist here as a mount point; the boot-ramdisk directory is discarded during
-# that switch. The extra MediaTek partitions (/opporeserve and friends) also
-# mount at the filesystem root, not under /vendor.
-BOARD_ROOT_EXTRA_FOLDERS := vendor opporeserve custom
+# Directories that must exist in the root of the system image so that
+# second-stage init has somewhere to mount the extra MediaTek partitions
+# listed in fstab.mt6765 (/opporeserve and friends live at the filesystem root,
+# not under /vendor).
+BOARD_ROOT_EXTRA_FOLDERS := opporeserve custom
 
 # The stock MTK init.mt6765.rc loaded the FPSGO companion module from
 # /lib/modules/fpsgo.ko. Android 10's system image root has no /lib, and rather
