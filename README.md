@@ -1006,6 +1006,21 @@ raw-table rules for the tethered interface; iptables-restore rejects them
 netd with `IGNORES_FTP_PPTP_CONNTRACK_FAILURE`, which omits just those two
 rules so the rest of the tether batch installs and NAT works.
 
+### Network statistics (BPF on the 4.9 kernel)
+
+Android 10 netd reads the pinned per-UID/per-interface stats maps via
+`mapRetrieve(path, BPF_F_RDONLY)` (`system/bpf`'s `bpfFdGet()`). The
+`BPF_F_RDONLY` `file_flags` field for `BPF_OBJ_GET` was only added in Linux
+4.15; this 4.9 kernel has no such field in `union bpf_attr`, and
+`CHECK_ATTR(BPF_OBJ)` rejects the non-zero reserved bytes with `EINVAL`.
+That produced `BpfNetworkStats: get ifaceStats map fd failed: Invalid
+argument` / `get ifaceIndexName map fd failed`, `NetworkStatsFactory`
+throwing `Failed to parse network stats`, and broken battery/data-usage
+accounting. `patches/0015-bpf-obj-get-older-kernel.patch` makes `bpfFdGet()`
+retry `BPF_OBJ_GET` with a zeroed `bpf_attr` when the flagged call returns
+`EINVAL`, so the pinned map opens without the read-only flag on older
+kernels while newer kernels keep the flagged path.
+
 ### Bluetooth
 
 The stock Bluetooth stack runs with the AOSP stack tuning from

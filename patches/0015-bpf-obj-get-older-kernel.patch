@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Thu, 24 Dec 2026 00:00:00 +0800
+Subject: [PATCH] libbpf_android: fall back without BPF_F_RDONLY on old kernels
+
+Android 10 netd opens the pinned per-interface/per-UID stats maps with
+mapRetrieve(path, BPF_F_RDONLY). The file_flags field for BPF_OBJ_GET was
+only added in Linux 4.15; this device's 4.9 kernel has no such field in
+union bpf_attr and CHECK_ATTR(BPF_OBJ) rejects the non-zero reserved bytes
+with EINVAL. That makes every BPF stats read fail ("get ifaceStats map fd
+failed: Invalid argument"), NetworkStatsFactory throws "Failed to parse
+network stats", and battery/data-usage accounting breaks.
+
+Retry BPF_OBJ_GET with a zeroed bpf_attr when the flagged call returns
+EINVAL, which lets the pinned map open without the read-only flag on older
+kernels while newer kernels keep the flagged path.
+
+---
+diff --git a/libbpf_android/BpfUtils.cpp b/libbpf_android/BpfUtils.cpp
+index 4a4761b..6ad1af7 100644
+--- a/libbpf_android/BpfUtils.cpp
++++ b/libbpf_android/BpfUtils.cpp
+@@ -176,7 +176,17 @@ int bpfFdGet(const char* pathname, uint32_t flag) {
+     memset(&attr, 0, sizeof(attr));
+     attr.pathname = ptr_to_u64((void*)pathname);
+     attr.file_flags = flag;
+-    return bpf(BPF_OBJ_GET, Slice(&attr, sizeof(attr)));
++    int fd = bpf(BPF_OBJ_GET, Slice(&attr, sizeof(attr)));
++    // BPF_F_RDONLY for BPF_OBJ_GET was added in Linux 4.15. Older kernels
++    // (such as the MT6765 4.9 kernel) have no file_flags field in bpf_attr
++    // and reject the non-zero reserved bytes with EINVAL. Fall back to
++    // retrieving the pinned map without the read-only flag.
++    if (fd < 0 && errno == EINVAL && flag != 0) {
++        memset(&attr, 0, sizeof(attr));
++        attr.pathname = ptr_to_u64((void*)pathname);
++        fd = bpf(BPF_OBJ_GET, Slice(&attr, sizeof(attr)));
++    }
++    return fd;
+ }
+ 
+ int mapRetrieve(const char* pathname, uint32_t flag) {
