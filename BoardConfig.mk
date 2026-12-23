@@ -320,6 +320,21 @@ BOARD_USES_MTK_GPS := true
 BOARD_HAS_MTK_RIL := true
 ENABLE_VENDOR_RIL_SERVICE := true
 
+# IMS APNs
+#
+# LineageOS's world APN list (vendor/lineage/prebuilt/common/etc/apns-conf.xml,
+# installed as apns-conf.xml) has default/mms entries for Airtel India but no
+# type="ims" APN for any MCC 404/405 network. Without an IMS APN,
+# DataConnection.buildWaitingApns() returns an empty list for requestedApnType
+# "ims", the IMS PDN never activates, ImsPhone reports voice OUT_OF_SERVICE
+# and every call falls back to CSFB (LTE drops to EDGE). The donor RMX1941
+# (Realme C2) tree ships the missing "ims" APNs for these MCC/MNCs.
+#
+# CUSTOM_APNS_FILE is the hook in vendor/lineage/prebuilt/common/Android.mk:
+# custom_apns.py merges the entries below into the world list by carrier
+# name, which lets us append IMS APNs without replacing the whole file.
+CUSTOM_APNS_FILE := $(DEVICE_PATH)/configs/apns-conf.xml
+
 # Charger
 #
 # Let the AOSP charger/healthd link libsuspend (system/core/healthd/Android.mk
