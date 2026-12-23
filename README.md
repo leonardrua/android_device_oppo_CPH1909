@@ -996,6 +996,16 @@ the hostapd daemon itself stays alive, so the service looks healthy while
 `apChannel=0` are resolved from that list at each start, so no data wipe is
 needed.
 
+Hotspot NAT also failed on kernels without `CONFIG_NETFILTER_XT_TARGET_CT`:
+netd's `TetherController::setForwardRules()` sends `-j CT --helper ftp/pptp`
+raw-table rules for the tethered interface; iptables-restore rejects them
+(`line 16 failed`), netd unwinds the whole tether batch and returns ENODEV
+(`tetherAddForward("ap0","ccmni0")`), `Tethering` logs
+`ERROR Exception enabling NAT ... No such device` and SoftAP is stopped.
+`TARGET_IGNORES_FTP_PPTP_CONNTRACK_FAILURE := true` (BoardConfig.mk) builds
+netd with `IGNORES_FTP_PPTP_CONNTRACK_FAILURE`, which omits just those two
+rules so the rest of the tether batch installs and NAT works.
+
 ### Bluetooth
 
 The stock Bluetooth stack runs with the AOSP stack tuning from

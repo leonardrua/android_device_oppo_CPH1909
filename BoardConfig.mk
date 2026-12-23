@@ -320,6 +320,23 @@ BOARD_USES_MTK_GPS := true
 BOARD_HAS_MTK_RIL := true
 ENABLE_VENDOR_RIL_SERVICE := true
 
+# Tethering
+#
+# netd's TetherController::setForwardRules() installs two raw-table rules per
+# tethered interface using the iptables CT target:
+#
+#   -A tetherctrl_raw_PREROUTING -p tcp --dport 21   -i ap0 -j CT --helper ftp
+#   -A tetherctrl_raw_PREROUTING -p tcp --dport 1723 -i ap0 -j CT --helper pptp
+#
+# This kernel's defconfig leaves CONFIG_NETFILTER_XT_TARGET_CT unset, so
+# iptables-restore rejects them ("line 16 failed"). netd treats any failure of
+# the whole tether batch as fatal, unwinds the NAT/forward rules and returns
+# ENODEV; Tethering logs "ERROR Exception enabling NAT ... No such device",
+# SoftApManager tears the AP down and the hotspot never starts. LineageOS
+# 17.1's netd has a build flag that omits these two conntrack helper rules,
+# used by other trees on kernels without xt_CT.
+TARGET_IGNORES_FTP_PPTP_CONNTRACK_FAILURE := true
+
 # IMS APNs
 #
 # LineageOS's world APN list (vendor/lineage/prebuilt/common/etc/apns-conf.xml,
