@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Wed, 23 Dec 2026 00:00:00 +0800
+Subject: [PATCH] SystemUI: show network traffic monitor on notched devices (CPH1909)
+
+LineageOS 17.1 places the NetworkTraffic holder between the centered
+icon area and the weighted system-icon area. On center-cutout devices
+like the CPH1909 (waterdrop notch) the holder ends up squeezed against
+the cutout/weighted area and the traffic monitor does not display even
+when enabled in Settings > Status bar > Network traffic monitor.
+
+Move the system-icon area before the holder so the monitor lays out at
+the trailing edge of the status bar, and make the included system-icon
+containers wrap their content instead of forcing match_parent/weighted
+widths (adapted from the long-standing MoKee/LOS-17.1 notched-device
+fix). Keyguard status bar gets the matching container change.
+
+---
+diff --git a/packages/SystemUI/res/layout/keyguard_status_bar.xml b/packages/SystemUI/res/layout/keyguard_status_bar.xml
+index 2b22cc1..fbeed3e 100644
+--- a/packages/SystemUI/res/layout/keyguard_status_bar.xml
++++ b/packages/SystemUI/res/layout/keyguard_status_bar.xml
+@@ -35,9 +35,8 @@
+         android:gravity="center_vertical|end"
+         android:paddingEnd="@dimen/system_icons_keyguard_padding_end" >
+         <FrameLayout android:id="@+id/system_icons_container"
+-            android:layout_width="0dp"
++            android:layout_width="wrap_content"
+             android:layout_height="match_parent"
+-            android:layout_weight="1"
+             android:layout_marginStart="@dimen/system_icons_super_container_margin_start"
+             android:gravity="center_vertical|end" >
+             <include layout="@layout/system_icons" />
+diff --git a/packages/SystemUI/res/layout/status_bar.xml b/packages/SystemUI/res/layout/status_bar.xml
+index 22e82ae..0c6eb9e 100644
+--- a/packages/SystemUI/res/layout/status_bar.xml
++++ b/packages/SystemUI/res/layout/status_bar.xml
+@@ -109,6 +109,16 @@
+             android:clipChildren="false"
+             android:gravity="center_horizontal|center_vertical"/>
+ 
++        <com.android.keyguard.AlphaOptimizedLinearLayout android:id="@+id/system_icon_area"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:orientation="horizontal"
++            android:gravity="center_vertical|end"
++            >
++
++            <include layout="@layout/system_icons" />
++        </com.android.keyguard.AlphaOptimizedLinearLayout>
+         <com.android.systemui.statusbar.LineageStatusBarItemHolder
+             android:id="@+id/network_traffic_holder"
+             android:layout_width="wrap_content"
+@@ -125,16 +135,6 @@
+ 
+         </com.android.systemui.statusbar.LineageStatusBarItemHolder>
+ 
+-        <com.android.keyguard.AlphaOptimizedLinearLayout android:id="@+id/system_icon_area"
+-            android:layout_width="0dp"
+-            android:layout_height="match_parent"
+-            android:layout_weight="1"
+-            android:orientation="horizontal"
+-            android:gravity="center_vertical|end"
+-            >
+-
+-            <include layout="@layout/system_icons" />
+-        </com.android.keyguard.AlphaOptimizedLinearLayout>
+     </LinearLayout>
+ 
+     <com.android.keyguard.AlphaOptimizedLinearLayout
+diff --git a/packages/SystemUI/res/layout/system_icons.xml b/packages/SystemUI/res/layout/system_icons.xml
+index 3e63859..95b056c 100644
+--- a/packages/SystemUI/res/layout/system_icons.xml
++++ b/packages/SystemUI/res/layout/system_icons.xml
+@@ -17,7 +17,7 @@
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+               xmlns:systemui="http://schemas.android.com/apk/res-auto"
+     android:id="@+id/system_icons"
+-    android:layout_width="match_parent"
++    android:layout_width="wrap_content"
+     android:layout_height="match_parent"
+     android:gravity="center_vertical">
+ 
