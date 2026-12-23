@@ -1,0 +1,157 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The LineageOS Project <noreply@lineageos.org>
+Date: Wed, 23 Dec 2026 00:00:00 +0800
+Subject: [PATCH] NetworkTraffic: fix monitor stuck at 0 kb/s (CPH1909)
+
+The status-bar network traffic monitor stayed at 0 kb/s in both
+directions on this MTK Android 10 target. Two compounding causes in
+NetworkTraffic.recalculateStats():
+
+* Per-interface TrafficStats (BPF/xt path in NetworkStatsService) can
+  return UNSUPPORTED (-1) or a stuck zero on this kernel. The old code
+  summed those values verbatim, so the byte totals never advanced.
+  Fall back to the kernel's per-interface counters in /proc/net/dev
+  whenever the TrafficStats value is not positive, and skip
+  UNSUPPORTED values instead of adding -1 into the totals.
+
+* Every onLinkPropertiesChanged callback set mNetworksChanged, which
+  discards the current sample and resets the baseline. That callback
+  fires for many reasons besides an interface switch, so on chatty
+  MTK networks the monitor re-baselined every refresh and never
+  computed a rate. Only flag a change when the tracked interface name
+  for that network actually differs.
+
+Also compute tx/rx rates independently so a negative delta in one
+direction (counter reset) zeroes only that direction instead of
+freezing both rates at their previous values.
+
+---
+diff --git a/sdk/src/java/org/lineageos/internal/statusbar/NetworkTraffic.java b/sdk/src/java/org/lineageos/internal/statusbar/NetworkTraffic.java
+index 2bc0bd4..eaa01ef 100644
+--- a/sdk/src/java/org/lineageos/internal/statusbar/NetworkTraffic.java
++++ b/sdk/src/java/org/lineageos/internal/statusbar/NetworkTraffic.java
+@@ -51,6 +51,9 @@ import lineageos.providers.LineageSettings;
+ 
+ import org.lineageos.platform.internal.R;
+ 
++import java.io.BufferedReader;
++import java.io.FileReader;
++import java.io.IOException;
+ import java.util.HashMap;
+ 
+ public class NetworkTraffic extends TextView {
+@@ -199,8 +202,19 @@ public class NetworkTraffic extends TextView {
+ 
+                 case MESSAGE_TYPE_ADD_NETWORK:
+                     final LinkPropertiesHolder lph = (LinkPropertiesHolder) msg.obj;
++                    final LinkProperties oldProps = mLinkPropertiesMap.get(lph.getNetwork());
++                    final String oldIface = oldProps == null ? null
++                            : oldProps.getInterfaceName();
++                    final String newIface = lph.getLinkProperties().getInterfaceName();
+                     mLinkPropertiesMap.put(lph.getNetwork(), lph.getLinkProperties());
+-                    mNetworksChanged = true;
++                    // LinkPropertiesChanged fires for many reasons besides an
++                    // interface switch (addresses, routes, capabilities). Only
++                    // reset the rate baseline when the tracked interface itself
++                    // changes; otherwise every refresh discards its delta and
++                    // the monitor is pinned at 0 kb/s.
++                    if (oldIface == null ? newIface != null : !oldIface.equals(newIface)) {
++                        mNetworksChanged = true;
++                    }
+                     break;
+ 
+                 case MESSAGE_TYPE_REMOVE_NETWORK:
+@@ -225,14 +239,34 @@ public class NetworkTraffic extends TextView {
+                 if (iface == null) {
+                     continue;
+                 }
+-                final long ifaceTxBytes = TrafficStats.getTxBytes(iface);
+-                final long ifaceRxBytes = TrafficStats.getRxBytes(iface);
++                long ifaceTxBytes = TrafficStats.getTxBytes(iface);
++                long ifaceRxBytes = TrafficStats.getRxBytes(iface);
++                // On some kernels (e.g. MTK 4.9 Android 10) the BPF/xt
++                // per-interface stats path returns UNSUPPORTED or a stuck
++                // zero. Fall back to the kernel's global per-interface
++                // counters in /proc/net/dev, which are always present.
++                if (ifaceTxBytes <= 0) {
++                    final long procTxBytes = readProcNetDevBytes(iface, true);
++                    if (procTxBytes > ifaceTxBytes) {
++                        ifaceTxBytes = procTxBytes;
++                    }
++                }
++                if (ifaceRxBytes <= 0) {
++                    final long procRxBytes = readProcNetDevBytes(iface, false);
++                    if (procRxBytes > ifaceRxBytes) {
++                        ifaceRxBytes = procRxBytes;
++                    }
++                }
+                 if (DEBUG) {
+                     Log.d(TAG, "adding stats from interface " + iface
+                             + " txbytes " + ifaceTxBytes + " rxbytes " + ifaceRxBytes);
+                 }
+-                txBytes += ifaceTxBytes;
+-                rxBytes += ifaceRxBytes;
++                if (ifaceTxBytes != TrafficStats.UNSUPPORTED && ifaceTxBytes > 0) {
++                    txBytes += ifaceTxBytes;
++                }
++                if (ifaceRxBytes != TrafficStats.UNSUPPORTED && ifaceRxBytes > 0) {
++                    rxBytes += ifaceRxBytes;
++                }
+             }
+ 
+             // Add tether hw offload counters since these are
+@@ -250,9 +284,11 @@ public class NetworkTraffic extends TextView {
+             final long txBytesDelta = txBytes - mLastTxBytes;
+             final long rxBytesDelta = rxBytes - mLastRxBytes;
+ 
+-            if (!mNetworksChanged && timeDelta > 0 && txBytesDelta >= 0 && rxBytesDelta >= 0) {
+-                mTxKbps = (long) (txBytesDelta * 8f / 1000f / (timeDelta / 1000f));
+-                mRxKbps = (long) (rxBytesDelta * 8f / 1000f / (timeDelta / 1000f));
++            if (!mNetworksChanged && timeDelta > 0) {
++                mTxKbps = txBytesDelta >= 0
++                        ? (long) (txBytesDelta * 8f / 1000f / (timeDelta / 1000f)) : 0;
++                mRxKbps = rxBytesDelta >= 0
++                        ? (long) (rxBytesDelta * 8f / 1000f / (timeDelta / 1000f)) : 0;
+             } else if (mNetworksChanged) {
+                 mTxKbps = 0;
+                 mRxKbps = 0;
+@@ -398,6 +434,39 @@ public class NetworkTraffic extends TextView {
+         long rxBytes;
+     }
+ 
++    // Read one counter (tx if transmit, else rx) for iface from
++    // /proc/net/dev. Returns TrafficStats.UNSUPPORTED when unavailable.
++    private static long readProcNetDevBytes(String iface, boolean transmit) {
++        BufferedReader reader = null;
++        try {
++            reader = new BufferedReader(new FileReader("/proc/net/dev"));
++            String line;
++            while ((line = reader.readLine()) != null) {
++                line = line.trim();
++                if (!line.startsWith(iface + ":")) {
++                    continue;
++                }
++                final String[] parts = line.substring(iface.length() + 1).trim()
++                        .split("\\s+");
++                // Columns after the colon: rx_bytes rx_packets rx_errs rx_drop
++                // rx_fifo rx_frame rx_compressed rx_multicast tx_bytes ...
++                return Long.parseLong(transmit ? parts[8] : parts[0]);
++            }
++        } catch (Exception e) {
++            if (DEBUG) {
++                Log.d(TAG, "failed to read /proc/net/dev for " + iface + ": " + e);
++            }
++        } finally {
++            if (reader != null) {
++                try {
++                    reader.close();
++                } catch (IOException ignored) {
++                }
++            }
++        }
++        return TrafficStats.UNSUPPORTED;
++    }
++
+     private TetheringStats getOffloadTetheringStats() {
+         TetheringStats tetheringStats = new TetheringStats();
+ 
