@@ -46,20 +46,27 @@
  *
  * This HAL applies a gamma curve when scaling byte -> kernel:
  *
- *     kernel = 1 + round((max - 1) * ((byte - 1) / 254) ^ 2.2)   (byte >= 1)
+ *     kernel = 1 + round((max - 1) * ((byte - 1) / 254) ^ 1.5)   (byte >= 1)
  *     kernel = 0                                                  (byte == 0)
  *
  * Precomputed into a 256-entry table at construction. Endpoints are
  * preserved (byte 1 -> 1, byte 255 -> max) and the table is monotonic.
- * With max=2047 the low end spreads out (bytes 1..32 -> kernel 1..21
+ * With max=2047 the low end spreads out (bytes 1..32 -> kernel 1..88
  * instead of 1..251), which is where the slider needed the resolution.
+ * A stronger 2.2 exponent was tried first and overshot: it crushed
+ * everything below ~70% slider to a few percent of full luminance, so
+ * mid-range slider travel felt flat/dim and only the top of the slider
+ * visibly changed. 1.5 keeps some low-end spread while leaving the
+ * mid-range usable (50% slider -> ~35% luminance, 70% -> ~58%).
  *
  * Because the framework's byte-domain constants (auto-brightness table,
  * default/dim/dark brightness) were tuned for a linear HAL, the overlay
- * inverse-transforms them through this curve so every stock luminance is
- * preserved (see overlay config.xml). The slider then feels linear
- * perceptually while auto-brightness keeps its stock lux -> luminance
- * behaviour at the table anchors.
+ * inverse-transforms them through this curve. Default/dim/dark keep
+ * their stock luminances; the auto-brightness table deliberately does
+ * not (see overlay config.xml): its lux anchors are denser in the
+ * indoor range and reach full brightness by 8000 lux, so indoor light
+ * no longer parks at a few percent of luminance and direct sunlight
+ * boosts to maximum.
  */
 
 #define LOG_TAG "android.hardware.light@2.0-service.CPH1909"
@@ -88,7 +95,7 @@ constexpr const char* kLcdMaxBrightnessPath = "/sys/class/leds/lcd-backlight/max
 constexpr uint32_t kFallbackMaxBrightness = 2047;
 
 // Perceptual exponent for the byte -> kernel curve. See the file header.
-constexpr double kGamma = 2.2;
+constexpr double kGamma = 1.5;
 
 uint32_t readMaxBrightness() {
     std::ifstream file(kLcdMaxBrightnessPath);

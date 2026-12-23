@@ -501,7 +501,7 @@ configuration; 19 excluded as ROM policy; 537 identical; 4 added capability
 overrides).
 
 * `frameworks/base/core/res/res/values/config.xml` — display and
-  auto-brightness (stock lux table, with backlight values
+  auto-brightness (recalibrated lux/backlight tables, backlight bytes
   inverse-gamma-transformed for the HAL curve — see *Lights HAL*; AOSP
   ships the tables empty, which disables auto-brightness), waterdrop
   cutout, navigation bar, ACCDET audio
@@ -545,13 +545,19 @@ Brightness curve: the kernel PWM value is linear in luminance
 framework byte (manual slider and auto-brightness table alike) was mapped
 linearly onto it — perceptually coarse near black. The HAL therefore
 scales byte → kernel with a gamma curve,
-`1 + round((max-1) * ((byte-1)/254)^2.2)` (endpoints preserved), spreading
-the low end (bytes 1–32 → kernel 1–21 at max 2047). The overlay's
-byte-domain constants are inverse-transformed through the same curve so
-stock luminances survive: auto-brightness values
-8/22/48/78/128/206/255 → 50/83/119/149/186/231/255, SettingDefault
-44 → 114, Dark/Dim/Doze 2 → 21 (each within a few kernel steps of the
-stock linear value; see the comments in the overlay `config.xml` and
+`1 + round((max-1) * ((byte-1)/254)^1.5)` (endpoints preserved), spreading
+the low end (bytes 1–32 → kernel 1–88 at max 2047; 50% slider → ~35%
+luminance, 70% → ~58%). A 2.2 exponent was tried first and overshot —
+everything below ~70–80% of the slider sat at a few percent of full
+luminance, so travel felt flat/dim until the top of the slider.
+Default/dim/dark bytes are inverse-transformed through the curve to
+keep their stock luminances (SettingDefault 44 → 79, Dark/Dim/Doze
+2 → 7). The auto-brightness table is deliberately recalibrated rather
+than stock-preserved: denser lux anchors in the indoor range
+(20/80/200/600/1500/4000/8000 lux for ~4/10/22/38/55/75/92/100%
+luminance, bytes 31/56/94/134/172/211/241/255), so normal indoor light
+lands mid-range instead of near-black and direct sunlight reaches
+maximum by 8000 lux (see the comments in the overlay `config.xml` and
 `light/Light.cpp`).
 
 ### Input key layouts
