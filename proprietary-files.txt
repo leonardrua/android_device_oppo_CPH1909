@@ -326,7 +326,6 @@ system/etc/permissions/org.ifaa.android.manager.permissions.xml
 -vendor/app/EmCamera/EmCamera.apk
 -vendor/app/LPPeService/LPPeService.apk
 -vendor/app/LocationEM2/LocationEM2.apk
--vendor/app/MMIGroup/MMIGroup.apk
 -vendor/app/MTKLoggerProxy/MTKLoggerProxy.apk
 -vendor/app/NlpService/NlpService.apk
 -vendor/app/RootPA/RootPA.apk

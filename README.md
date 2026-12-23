@@ -310,11 +310,12 @@ This is the exact sequence captured in the ram console after the spontaneous
 [  904.813] mtk_rtc_common: rtc_mark_recovery
 ```
 
-The trigger was a persistent system app repeatedly crashing. The build ships
-two `android:persistent="true"` vendor APKs in `android.uid.system`: stock
-`MMIGroup` (`com.factory.mmigroup`) and `sileadManager`
-(`com.silead.fingerprint`). The FP stack already replaced the Silead HAL; the
-stock APKs are not needed for daily use.
+The trigger was a persistent system app repeatedly crashing. At the time, the
+build shipped two `android:persistent="true"` vendor APKs in
+`android.uid.system`: stock `MMIGroup` (`com.factory.mmigroup`) and
+`sileadManager` (`com.silead.fingerprint`). The FP stack already replaced the
+Silead HAL. MMIGroup is now omitted because it is factory diagnostics and is
+not needed for daily use.
 
 `system.prop` now restores the stock
 `persist.sys.disable_rescue=true`, which is the same mitigation LineageOS and
