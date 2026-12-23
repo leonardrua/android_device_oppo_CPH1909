@@ -333,7 +333,7 @@ ENABLE_VENDOR_RIL_SERVICE := true
 # CUSTOM_APNS_FILE is the hook in vendor/lineage/prebuilt/common/Android.mk:
 # custom_apns.py merges the entries below into the world list by carrier
 # name, which lets us append IMS APNs without replacing the whole file.
-CUSTOM_APNS_FILE := $(DEVICE_PATH)/configs/apns-conf.xml
+CUSTOM_APNS_FILE := $(DEVICE_PATH)/configs/apns-custom.conf
 
 # Charger
 #

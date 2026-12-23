@@ -1141,7 +1141,7 @@ The IMS PDN also needs an `ims` APN. LineageOS's world list
 entries for Airtel India (MCC 404/405) but no `type="ims"` entry for any of
 those networks; `DataConnection.buildWaitingApns()` then returns an empty
 list for `requestedApnType=ims`, so the IMS PDN never activates even with
-the donor stack enabled. `configs/apns-conf.xml` adds the missing IMS APNs
+the donor stack enabled. `configs/apns-custom.conf` adds the missing IMS APNs
 (the same `ims`/`IPV4V6` entries the donor RMX1941 tree ships) and
 `BoardConfig.mk` points `CUSTOM_APNS_FILE` at it, which Lineage's
 `custom_apns.py` merges into the world list by carrier name. The video-telephony chain
