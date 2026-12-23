@@ -150,6 +150,20 @@ persist.vendor.vilte_support=1
 persist.vendor.viwifi_support=1
 persist.vendor.mtk_ct_volte_support=1
 persist.vendor.mtk_dynamic_ims_switch=1
+# Dotted enable switches the donor APK and mediatek-ims-common.jar actually
+# read (SystemProperties.get("persist.vendor.mtk.volte.enable") et al.).
+# Without these the donor MmTel registers PS/DATA only: ImsPhone reports
+# IMS voice OUT_OF_SERVICE, calls fall back to CSFB (data drops to EDGE
+# while dialing) and VoLTE never engages. Verified against the donor
+# binaries' string tables; official MTK trees set the same names.
+persist.vendor.mtk.volte.enable=1
+persist.vendor.mtk.vilte.enable=1
+persist.vendor.mtk.viwifi.enable=1
+persist.vendor.mtk.wfc.enable=1
+persist.vendor.mtk.ims.video.enable=1
+persist.vendor.mtk_rcs_ua_support=1
+persist.vendor.vt.supported=1
+persist.vendor.vt.RTPInfo=1
 ro.vendor.md_auto_setup_ims=1
 ro.vendor.md_mims_support=2
 # Read by the Android 10 volte_imcb / volte_imsm_93 binaries; all MTK A10

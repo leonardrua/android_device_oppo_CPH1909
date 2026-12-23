@@ -1128,7 +1128,12 @@ RMX1941, repacked and re-signed with the platform key, with the matching
 donor boot jars (`mediatek-{common,ims-base,ims-common}.jar`) installed as
 `dex_import` modules and the VoLTE daemons (`volte_{imcb,imsm_93,stack,ua}`)
 matched to it. `configs/permissions/privapp-permissions-ims.xml` allowlists
-the apps' privileged permissions. The video-telephony chain
+the apps' privileged permissions. The donor APK/jars gate VoLTE on the
+*dotted* vendor-namespace switches (`persist.vendor.mtk.volte.enable` and
+siblings in `vendor.prop`); with only the underscore spellings set, the
+donor MmTel feature registers PS/data only, `ImsPhone` reports IMS voice
+OUT_OF_SERVICE, and calls fall back to CSFB (data drops to EDGE while
+dialing) instead of VoLTE. The video-telephony chain
 (`/system/bin/vtservice` and its MTK dependency closure) is shipped with
 `compat/vtservice_abi` covering its 8.1 ABI needs.
 `libmtk_vt_wrapper.so` (lib and lib64) is likewise the donor RMX1941
