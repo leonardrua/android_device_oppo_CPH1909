@@ -94,6 +94,15 @@
     <bool name="config_dynamic_bind_ims">true</bool>
     <bool name="config_device_volte_available">true</bool>
     <bool name="config_carrier_volte_available">true</bool>
+    <!-- ViLTE: ImsManager.isVtEnabledByPlatform() requires both
+         config_device_vt_available and the carrier config boolean
+         carrier_vt_available_bool (enabled for Airtel in the CarrierConfig
+         overlay). AOSP defaults both false, and ColorOS drove ViLTE through
+         its own IMS stack, so the stock framework config does not attest the
+         capability. config_carrier_vt_available is set alongside them as the
+         legacy framework-side carrier gate, matching the VoLTE settings. -->
+    <bool name="config_device_vt_available">true</bool>
+    <bool name="config_carrier_vt_available">true</bool>
     <string-array name="networkAttributes">
         <item>wifi,1,1,1,-1,true</item>
         <item>mobile,0,0,0,-1,true</item>

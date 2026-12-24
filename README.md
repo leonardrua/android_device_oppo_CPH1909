@@ -1253,6 +1253,25 @@ attribute values literally (no comma-separated lists, and its `cid` check
 compares a String to an int). The donor RMX1941 tree ships the same Airtel
 entries.
 
+ViLTE needs the video counterparts of both gates. `ImsManager.isVtEnabledByPlatform()`
+requires the framework boolean `config_device_vt_available` and the carrier
+config boolean `carrier_vt_available_bool`; both default to false, and the
+LineageOS Airtel asset leaves `carrier_vt_available_bool` false as well.
+`updateVideoCallFeatureValue()` then disables `CAPABILITY_TYPE_VIDEO`, so
+`ImsPhoneCallTracker` never reports video capability and
+`ImsExternalCallTracker` stays `isVideoCapable = false`. The framework
+overlay now sets `config_device_vt_available=true` (plus the legacy
+`config_carrier_vt_available=true`) and the Airtel CarrierConfig entries
+enable `carrier_vt_available_bool=true`, matching the donor RMX1941
+`vendor.xml`/`vendor_miui.xml` VT blocks. The donor MTK stack also checks
+`persist.vendor.vilte_support`, `persist.vendor.mtk.vilte.enable` (per-SIM
+bitmask), `persist.vendor.mtk.ims.video.enable`, `persist.vendor.vt.supported`
+and `persist.vendor.vt.RTPInfo` in `vendor.prop`, and its
+`MtkImsManager.isLteSupported()` requires "L" in `ro.vendor.mtk_ps1_rat`;
+the vendor-namespaced RAT/LTE properties are now set alongside the stock
+unprefixed ones. The donor `persist.dbg.vt_avail_ovr` debug override is not
+needed once the framework/carrier flags are correct.
+
 `ims_dump.txt` showing `Can't find service: ims` is expected with dynamic IMS
 binding (`config_dynamic_bind_ims=true`): there is no static `ims` service in
 servicemanager to dump. The same logs show the `com.mediatek.ims` process

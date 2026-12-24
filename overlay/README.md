@@ -190,8 +190,8 @@ mistaken for a stock framework default.
 | `status_bar_padding_start` | `16dp` | calibrated against the Dec 12 build at the LOS 8dp defaults (fp-enroll screencap and home-screen capture both measure clock ink at x=33–34 with the clock's 7dp starting padding, only ~2–6px clear of the 82px corner arc at glyph-top height, as the angled Dec 12 photo shows). 16dp puts the text start at 46px and the ink flag at ~50px |
 | `status_bar_padding_end` | `16dp` | same value as the start side for consistency. Same calibration: the Dec 12 captures measure a 32px battery-icon margin (percent off) and a 33px percent-text margin (percent on) at the 8dp default — a mode-independent ~16px inset past the padding — so 16dp gives ~48px / ~49px, clear of the arc in both modes |
 | `system_icons_keyguard_padding_end` | `16dp` | the lockscreen bar does not read `status_bar_padding_end`; its 4dp default (8px) inside the 80px keyguard header puts the battery inside the 82px corner (the arc reaches ~18px from the edge at glyph-top height), so it gets a 16dp inset |
-| `config_ims_package`, `config_dynamic_bind_ims`, `config_device_volte_available`, `config_carrier_volte_available` | `com.mediatek.ims`, `true`, `true`, `true` | the donor Android 10 MTK IMS stack is a dynamic ImsService; ColorOS used its own IMS binding, so the stock framework config does not describe it |
-| `CarrierConfig` `res/xml/vendor.xml` | `carrier_volte_available_bool=true` for Airtel MCC/MNCs | LineageOS's Airtel carrier config asset does not enable VoLTE; the donor RMX1941 tree enables the same Airtel networks in `vendor.xml` |
+| `config_ims_package`, `config_dynamic_bind_ims`, `config_device_volte_available`, `config_carrier_volte_available`, `config_device_vt_available`, `config_carrier_vt_available` | `com.mediatek.ims`, `true`, `true`, `true`, `true`, `true` | the donor Android 10 MTK IMS stack is a dynamic ImsService; ColorOS used its own IMS binding, so the stock framework config does not describe it. `ImsManager.isVolteEnabledByPlatform()` / `isVtEnabledByPlatform()` require the device VoLTE/VT flags, and the carrier config overlay supplies the matching per-carrier booleans |
+| `CarrierConfig` `res/xml/vendor.xml` | `carrier_volte_available_bool=true` and `carrier_vt_available_bool=true` for Airtel MCC/MNCs | LineageOS's Airtel carrier config asset does not enable VoLTE or ViLTE; the donor RMX1941 tree enables the same Airtel networks in `vendor.xml`/`vendor_miui.xml` |
 
 ## Power profile
 
@@ -237,4 +237,4 @@ framework reads, so that is the name used here.
 | `frameworks/base/core/res/res/values/dimens.xml` | stock status bar height and the 82px hardware corner radius |
 | `frameworks/base/packages/SystemUI/res/values/dimens.xml` | nav content margin for the 82px corners, and the status bar side padding that keeps the clock and system icons out of them |
 | `frameworks/base/core/res/res/xml/power_profile.xml` | stock power model, LOS 17.1 keys |
-| `packages/apps/CarrierConfig/res/xml/vendor.xml` | carrier policy overlay (not from stock framework): enables `carrier_volte_available_bool` for Airtel MCC/MNCs |
+| `packages/apps/CarrierConfig/res/xml/vendor.xml` | carrier policy overlay (not from stock framework): enables `carrier_volte_available_bool` and `carrier_vt_available_bool` for Airtel MCC/MNCs |

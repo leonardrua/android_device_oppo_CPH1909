@@ -171,6 +171,14 @@ persist.vendor.vt.supported=1
 persist.vendor.vt.RTPInfo=1
 ro.vendor.md_auto_setup_ims=1
 ro.vendor.md_mims_support=2
+# Android 10 MTK code reads the vendor-namespaced RAT/LTE properties. In
+# particular MtkImsManager.isLteSupported() checks ro.vendor.mtk_ps1_rat for
+# "L"; without it the donor isVolteEnabledByPlatform() and
+# isVtEnabledByPlatform() checks both return false. Keep the stock
+# unprefixed values above for the 8.1 modem/RIL blobs as well.
+ro.vendor.mtk_lte_support=1
+ro.vendor.mtk_protocol1_rat_config=Lf/Lt/W/T/G
+ro.vendor.mtk_ps1_rat=Lf/Lt/W/T/G
 # Read by the Android 10 volte_imcb / volte_imsm_93 binaries; all MTK A10
 # device trees set this to 1.
 ro.vendor.md_prop_ver=1
