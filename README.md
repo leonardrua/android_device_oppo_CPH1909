@@ -1066,6 +1066,36 @@ usage never advanced (no data-warning or data-limit notifications) and
 `htab_map_get_next_key()` and `array_map_get_next_key()` so map iteration
 starts at the first element.
 
+Android 10 netd treats a 4.9 kernel as `BpfLevel::BASIC` and runs
+`BandwidthController::enableBandwidthControl()` with `-m bpf
+--object-pinned` rules for `prog_netd_skfilter_{ingress,egress,whitelist,blacklist}_xtbpf`.
+This kernel had `CONFIG_NETFILTER_XT_MATCH_BPF` disabled and its `xt_bpf`
+match only implemented revision 0 (classic bytecode). The initial
+accounting batch therefore failed, so the `bw_INPUT`/`bw_OUTPUT` chains
+were never created; later interface quota rules (`-I bw_INPUT 2 ... -m
+quota2 ...`) failed with `Failed set quota rule` and
+`bandwidthSetInterfaceQuota("ccmni0", 9223372036854775807) ->
+ServiceSpecificException(121, "Remote I/O error")`, which left
+`NetworkPolicy` unable to install interface quotas. The kernel now enables
+`CONFIG_NETFILTER_XT_MATCH_BPF=y` in both defconfigs and backports `xt_bpf`
+revision 1 (`xt_bpf_info_v1`, `--object-pinned` path mode) together with
+`bpf_prog_get_type_path()`, which resolves the pinned program in bpffs and
+verifies it is a `BPF_PROG_TYPE_SOCKET_FILTER` program. `CONFIG_NETFILTER_XT_MATCH_OWNER`
+stays disabled because it is mutually exclusive with
+`CONFIG_NETFILTER_XT_MATCH_QTAGUID=y`, which provides the revision-1
+`owner` match already.
+
+Quota warning/limit alerts from `xt_quota2` used the old NETLINK_NFLOG qlog
+packets and called `remove_proc_entry()` while holding `counter_list_lock`
+(sleeping in a spinlock context when rules were torn down). The
+implementation has been replaced with the LineageOS 4.9 uevent version: a
+`xt_quota2` class device emits `SUBSYSTEM=xt_quota2` with `ALERT_NAME` and
+`INTERFACE` parameters, which netd's `NetlinkHandler` delivers to
+`notifyQuotaLimitReached()` and the framework data-warning/data-limit
+notifications. Per-counter work is cancelled with `cancel_work_sync()` before
+the counter is freed, and `remove_proc_entry()` runs outside
+`counter_list_lock`.
+
 ### Bluetooth
 
 The stock Bluetooth stack runs with the AOSP stack tuning from
