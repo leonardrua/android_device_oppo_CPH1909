@@ -18,10 +18,9 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <unistd.h>
 
 #include <log/log.h>
@@ -29,127 +28,174 @@
 #include <hardware/hardware.h>
 #include <hardware/power.h>
 
-int sysfs_write(char *path, char *s)
+#ifndef TAP_TO_WAKE_NODE
+#define TAP_TO_WAKE_NODE "/proc/touchpanel/double_tap_enable"
+#endif
+
+/*
+ * Write a string to a procfs/sysfs node, retrying short writes and EINTR.
+ * Returns 0 on success or a negative errno value on failure.
+ */
+static int sysfs_write(const char *path, const char *value)
 {
-    char buf[80];
-    int len;
+    const char *p = value;
+    size_t remaining = strlen(value);
+    int fd;
     int ret = 0;
-    int fd = open(path, O_WRONLY);
 
+    fd = open(path, O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
-        strerror_r(errno, buf, sizeof(buf));
-        ALOGE("Error opening %s: %s\n", path, buf);
-        return -1;
+        int err = errno;
+        ALOGE("Failed to open %s: %s", path, strerror(err));
+        return -err;
     }
 
-    len = write(fd, s, strlen(s));
-    if (len < 0) {
-        strerror_r(errno, buf, sizeof(buf));
-        ALOGE("Error writing to %s: %s\n", path, buf);
+    while (remaining > 0) {
+        ssize_t written = write(fd, p, remaining);
 
-        ret = -1;
+        if (written < 0) {
+            if (errno == EINTR)
+                continue;
+            int err = errno;
+            ALOGE("Failed to write '%s' to %s: %s", value, path,
+                  strerror(err));
+            ret = -err;
+            break;
+        }
+        if (written == 0) {
+            ALOGE("Failed to write '%s' to %s: short write", value, path);
+            ret = -EIO;
+            break;
+        }
+
+        p += written;
+        remaining -= (size_t)written;
     }
 
-    close(fd);
+    if (close(fd) < 0 && ret == 0) {
+        int err = errno;
+        ALOGE("Failed to close %s: %s", path, strerror(err));
+        ret = -err;
+    }
 
     return ret;
 }
 
+/* Boolean power_hint payloads point to an int; read only when one is expected. */
+static int32_t hint_value(const void *data)
+{
+    int32_t value = 0;
+
+    if (data != NULL)
+        memcpy(&value, data, sizeof(value));
+
+    return value;
+}
+
 static void power_init(struct power_module *module)
 {
-	if (module)
-    	ALOGI("power_init");
+    (void)module;
+
+    ALOGI("Initialized (double-tap-to-wake node: %s)", TAP_TO_WAKE_NODE);
 }
 
 static void power_set_interactive(struct power_module *module, int on)
 {
-	if (module)
-    	ALOGI("power_set_interactive on:%d", on);
+    (void)module;
+    (void)on;
+
+    ALOGV("setInteractive: %s", on ? "on" : "off");
 }
 
-static void power_set_feature(struct power_module *module, feature_t feature, int state)
+static void power_set_feature(struct power_module *module, feature_t feature,
+                              int state)
 {
-	if (module)
-		ALOGI("power_set_feature feature:%d, state:%d", feature, state);
+    (void)module;
 
     switch (feature) {
-#ifdef TAP_TO_WAKE_NODE
-        case POWER_FEATURE_DOUBLE_TAP_TO_WAKE:
-            ALOGI("double tap to wake: %s (%s)", state ? "on" : "off", TAP_TO_WAKE_NODE);
-            sysfs_write(TAP_TO_WAKE_NODE, state ? "1" : "0");
-            break;
-#endif
-        default:
-            break;
+    case POWER_FEATURE_DOUBLE_TAP_TO_WAKE: {
+        const char *value = state ? "1" : "0";
+        int ret = sysfs_write(TAP_TO_WAKE_NODE, value);
+
+        if (ret == 0)
+            ALOGI("Double tap to wake %s", state ? "enabled" : "disabled");
+        else
+            ALOGW("Failed to %s double tap to wake",
+                  state ? "enable" : "disable");
+        break;
+    }
+    default:
+        ALOGV("Ignoring unsupported feature %d (state %d)", feature, state);
+        break;
     }
 }
 
 static void power_hint(struct power_module *module, power_hint_t hint,
-                       void *data) {
-
-    int param = 0;
-
-    if (data)
-	param = *((int *)data);
+                       void *data)
+{
+    (void)module;
+    (void)data;
 
     switch (hint) {
-        case POWER_HINT_SUSTAINED_PERFORMANCE:
-		if (module) {
-			if (param)
-    			ALOGI("POWER_HINT_SUSTAINED_PERFORMANCE, on");
-			else
-            		ALOGI("POWER_HINT_SUSTAINED_PERFORMANCE, off");
-			}
-            break;
-        case POWER_HINT_VR_MODE:
-		if (module) {
-            	if (param)
-    			ALOGI("POWER_HINT_VR_MODE, on");
-    		else
-    			ALOGI("POWER_HINT_VR_MODE, off");
-		}
-            break;
-        default:
-            break;
+    case POWER_HINT_SUSTAINED_PERFORMANCE: {
+        int32_t value = hint_value(data);
+        (void)value;
+        ALOGV("Sustained performance: %s", value ? "on" : "off");
+        break;
+    }
+    case POWER_HINT_VR_MODE: {
+        int32_t value = hint_value(data);
+        (void)value;
+        ALOGV("VR mode: %s", value ? "on" : "off");
+        break;
+    }
+    default:
+        break;
     }
 }
 
-static int power_open(const hw_module_t* module, const char* name,
-                    hw_device_t** device)
+static int power_open(const hw_module_t *module, const char *name,
+                      hw_device_t **device)
 {
+    power_module_t *dev;
 
-	if (module)
-    	ALOGI("%s: enter; name=%s", __FUNCTION__, name);
-    int retval = 0; /* 0 is ok; -1 is error */
+    (void)module;
 
-    if (strcmp(name, POWER_HARDWARE_MODULE_ID) == 0) {
-        power_module_t *dev = (power_module_t *)calloc(1,
-                sizeof(power_module_t));
+    if (device == NULL || name == NULL)
+        return -EINVAL;
 
-        if (dev) {
-            /* Common hw_device_t fields */
-            dev->common.tag = HARDWARE_DEVICE_TAG;
-            dev->common.module_api_version = POWER_MODULE_API_VERSION_0_3;
-            dev->common.hal_api_version = HARDWARE_HAL_API_VERSION;
+    *device = NULL;
 
-            dev->init = power_init;
-            dev->powerHint = power_hint;
-            dev->setInteractive = power_set_interactive;
-            dev->setFeature = power_set_feature;
-            dev->get_number_of_platform_modes = NULL;
-            dev->get_platform_low_power_stats = NULL;
-            dev->get_voter_list = NULL;
-
-            *device = (hw_device_t*)dev;
-        } else {
-    		retval = -ENOMEM;
-		}
-    } else {
-        retval = -EINVAL;
+    if (strcmp(name, POWER_HARDWARE_MODULE_ID) != 0) {
+        ALOGW("Unsupported module id '%s'", name);
+        return -EINVAL;
     }
 
-    ALOGD("%s: exit %d", __FUNCTION__, retval);
-    return retval;
+    /*
+     * power_module_t has no close callback (its common member is hw_module_t),
+     * so the HIDL passthrough service owns and deletes this allocation.
+     */
+    dev = (power_module_t *)calloc(1, sizeof(*dev));
+    if (dev == NULL)
+        return -ENOMEM;
+
+    /* Common fields, matching the legacy open()-based power HAL contract. */
+    dev->common.tag = HARDWARE_DEVICE_TAG;
+    dev->common.module_api_version = POWER_MODULE_API_VERSION_0_3;
+    dev->common.hal_api_version = HARDWARE_HAL_API_VERSION;
+
+    dev->init = power_init;
+    dev->setInteractive = power_set_interactive;
+    dev->setFeature = power_set_feature;
+    dev->powerHint = power_hint;
+
+    /* Platform sleep-state reporting is not implemented. */
+    dev->get_number_of_platform_modes = NULL;
+    dev->get_platform_low_power_stats = NULL;
+    dev->get_voter_list = NULL;
+
+    *device = (hw_device_t *)dev;
+    return 0;
 }
 
 static struct hw_module_methods_t power_module_methods = {

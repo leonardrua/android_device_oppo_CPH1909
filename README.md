@@ -1269,9 +1269,15 @@ The overlay enables `config_supportDoubleTapWake` (ColorOS handled it outside
 the AOSP switch) and `BoardConfig.mk` sets
 `TARGET_TAP_TO_WAKE_NODE := /proc/touchpanel/double_tap_enable`. LineageOS
 forwards the Display toggle through `IPower::setFeature`, so `power/` builds a
-small `power.mt6765` shim that forwards to that proc node. The node is labelled
-`proc_dt2w` and `hal_power_default` may write it, so DT2W works without the
-permissive bring-up.
+`power.mt6765` module whose `setFeature(POWER_FEATURE_DOUBLE_TAP_TO_WAKE)`
+writes `1`/`0` to `TARGET_TAP_TO_WAKE_NODE`. The node is labelled `proc_dt2w`
+and `hal_power_default` may write it, so DT2W works without the permissive
+bring-up. The module's sysfs writer uses `O_CLOEXEC` and retries `EINTR`/short
+writes; invalid feature/hint data is ignored safely, and `power_open()`
+validates its arguments and returns `-ENOMEM`/`-EINVAL` on failure. Sustained
+performance and VR-mode hints are advisory only (verbose-logged): the MTK
+perfmgr/FPSGO/GED controls are a separate vendor HAL interface and are not
+writable by `hal_power_default` under the current SELinux policy.
 
 The top-level `Android.mk` ends with `include $(call all-makefiles-under,$(LOCAL_PATH))`.
 That include is load-bearing: Soong's finder (`FindFirstNamedAt`) stops
