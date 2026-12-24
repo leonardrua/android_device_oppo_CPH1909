@@ -42,8 +42,11 @@ ro.mtk_zsdhdr_support=1
 ro.hardware.egl=mtk
 ro.surface_flinger.has_wide_color_display=false
 ro.surface_flinger.has_HDR_display=false
-debug.sf.disable_backpressure=1
-debug.sf.latch_unsignaled=1
+# Keep SurfaceFlinger's normal backpressure propagation and extend it to client
+# composition (MT6765 common): disabling backpressure and latching unsignaled
+# video buffers lets the HWC/GPU queues get stuffed and can present incomplete
+# frames, which shows up as frame jitter during video playback.
+debug.sf.enable_gl_backpressure=1
 ro.opengles.version=196610
 ro.sf.hwrotation=0
 ro.mtk_blulight_def_support=1

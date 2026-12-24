@@ -635,6 +635,30 @@ handler-death leaks in the MDP jobs (jobs now tagged with the owning file and
 reaped on fd close, readback slots freed, `copy_to_user` failure path reaps).
 See the kernel repository for the commits.
 
+### Video playback brightness pulsing and frame jitter — fixed
+
+YouTube playback showed noticeable brightness pulsing (flicker) and slight
+frame jitter. Two independent causes were found:
+
+* The CPH1909 LCM init tables enabled panel CABC (content-adaptive backlight
+  control). The Ilitek panels end `init_setting_vdo` with page-0
+  `0x53=0x24, 0x55=0x01`, and the NT36525B panels enable the same controller
+  block on page `0x10`. Nothing in userspace writes `/sys/.../LCM_CABC`, so
+  the panel kept dimming the backlight according to frame content. The kernel
+  panel init tables now use each driver's own CABC exit sequence
+  (`0x53=0x2c, 0x55=0x00`), which also survives resume/ESD recovery because
+  those replay the same init table (`hx83112a` already initialized
+  `0x55=0x00`). The kernel also picks up MediaTek's one-line dim-layer alpha
+  fix (`sur_aen=1`, CR-Id `ALPS05294524`) for `DISP_BUFFER_ALPHA` layers.
+* `vendor.prop` set `debug.sf.latch_unsignaled=1` and
+  `debug.sf.disable_backpressure=1`. Latching unsignaled buffers lets
+  SurfaceFlinger present an incomplete video frame and janks the pipeline
+  when the fence resolves; disabling backpressure lets the HWC/GPU queues
+  fill up. Both MT6765 common trees dropped `debug.sf.latch_unsignaled` and
+  switched to `debug.sf.enable_gl_backpressure=1`; LineageOS 17.1 reads these
+  in `BufferLayer::latchUnsignaledBuffers()` and the SurfaceFlinger
+  constructor. The device tree now matches them.
+
 ### Hardware video decode crash (`media.codec`) — fixed
 
 Hardware H.264 decode segfaulted in `je_free` from
@@ -1330,6 +1354,9 @@ without it `ISoundTriggerHw` never registers. `manifest.xml` declares
 * **Fingerprint**: the Egis enumerate/cancel synthesis is host-tested only;
   confirm enrollment on device. The Silead backend does not need callback
   synthesis, but shares the trampoline and stale-notice suppression.
+* **Video playback flicker/jitter**: panel CABC is disabled in the kernel LCM
+  init tables and SurfaceFlinger no longer latches unsignaled buffers;
+  YouTube playback still needs on-device verification across qualities.
 * **Face**: forwarding to the OPPO backend is unverified on hardware.
 * **GPS**: the legacy `gpsdrv` sysfs ABI and `/data` SELinux labels are fixed,
   but an outdoor cold-start fix still needs verification with a clear sky view
