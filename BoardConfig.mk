@@ -350,6 +350,10 @@ TARGET_IGNORES_FTP_PPTP_CONNTRACK_FAILURE := true
 # CUSTOM_APNS_FILE is the hook in vendor/lineage/prebuilt/common/Android.mk:
 # custom_apns.py merges the entries below into the world list by carrier
 # name, which lets us append IMS APNs without replacing the whole file.
+# patches/0016 also makes TelephonyProvider check the apns-conf.xml checksum
+# when ro.build.id does not change (LineageOS keeps the AOSP build ID across
+# builds), so dirty flashes refresh the existing carriers table instead of
+# keeping the old APN list.
 CUSTOM_APNS_FILE := $(DEVICE_PATH)/configs/apns-custom.conf
 
 # Charger

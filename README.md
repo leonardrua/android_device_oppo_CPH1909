@@ -1224,7 +1224,44 @@ list for `requestedApnType=ims`, so the IMS PDN never activates even with
 the donor stack enabled. `configs/apns-custom.conf` adds the missing IMS APNs
 (the same `ims`/`IPV4V6` entries the donor RMX1941 tree ships) and
 `BoardConfig.mk` points `CUSTOM_APNS_FILE` at it, which Lineage's
-`custom_apns.py` merges into the world list by carrier name. The video-telephony chain
+`custom_apns.py` merges into the world list by carrier name. The built
+`/product/etc/apns-conf.xml` was verified to contain the Airtel IMS entries,
+but a dirty flash still left the old APN database in place: TelephonyProvider
+only runs `updateApnDb()` from `onCreate()` when `ro.build.id` changes, and
+LineageOS 17.1 keeps `QQ3A.200805.001` across builds. In the 2026-12-24
+logs `mAllApnSettings` still contained only Airtel GPRS/Live/MMS while the
+image already had the IMS entries, and `buildWaitingApns: requestedApnType=ims`
+returned `0 APNs in the list: []`. `patches/0016` makes `TelephonyProvider`
+check its existing `apns-conf.xml` checksum even when the build ID is
+unchanged; `updateApnDb()` only refreshes when the checksum differs, replaces
+only unedited rows and preserves user/carrier edits.
+
+Carrier configuration must allow VoLTE as well. `ImsManager.isVolteEnabledByPlatform()`
+requires both the framework capability
+(`config_device_volte_available=true`, already in the overlay) and the carrier
+config boolean `carrier_volte_available_bool=true`. The LineageOS 17.1 asset
+for Airtel carrier ID 1961 (`carrier_config_carrierid_1961_Airtel.xml`) only
+sets WFC roaming, name, timeout and roaming-operator keys, leaving
+`carrier_volte_available_bool` at its `false` default. `ImsManager` then
+disables the voice-over-LTE capability in `updateVolteFeatureValue()` and
+`updateImsServiceConfig()` turns IMS off, so the framework never registers
+even when the IMS service is bound. `overlay/packages/apps/CarrierConfig/res/xml/vendor.xml`
+sets `carrier_volte_available_bool=true` for the Airtel MCC/MNC list (the same
+networks as `configs/apns-custom.conf`). The filters are written per MCC/MNC
+because LineageOS 17.1's `DefaultCarrierConfigService.checkFilters()` compares
+attribute values literally (no comma-separated lists, and its `cid` check
+compares a String to an int). The donor RMX1941 tree ships the same Airtel
+entries.
+
+`ims_dump.txt` showing `Can't find service: ims` is expected with dynamic IMS
+binding (`config_dynamic_bind_ims=true`): there is no static `ims` service in
+servicemanager to dump. The same logs show the `com.mediatek.ims` process
+running and registering TelephonyRegistry listeners, `ImsPhone` handling
+events, `ImsExternalCallTracker` receiving capability callbacks, and LTE
+`mVopsSupport=1`/`mEmcBearerSupport=1`, so the donor IMS service was bound;
+the missing IMS registration came from the disabled VoLTE capability and the
+stale APN database (empty IMS APN list / `ims:[state=IDLE,enabled=false]`).
+The video-telephony chain
 (`/system/bin/vtservice` and its MTK dependency closure) is shipped with
 `compat/vtservice_abi` covering its 8.1 ABI needs.
 `libmtk_vt_wrapper.so` (lib and lib64) is likewise the donor RMX1941

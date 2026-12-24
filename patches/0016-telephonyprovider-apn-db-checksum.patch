@@ -1,0 +1,37 @@
+From: leonardrua <101442512+leonardrua@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:00:00 +0000
+Subject: [PATCH] TelephonyProvider: apply apns-conf.xml changes when build ID is
+ unchanged
+
+TelephonyProvider only calls updateApnDb() from onCreate() when
+ro.build.id changes. LineageOS keeps the AOSP build ID constant across
+builds, so dirty flashing an updated ROM with a changed apns-conf.xml
+keeps the old carriers table: the product image contains the new Airtel
+IMS APNs, but buildWaitingApns(requestedApnType=ims) still returns an
+empty list because the database was never refreshed.
+
+When ro.build.id is unchanged, still check the existing apns-conf.xml
+checksum and call updateApnDb() if it changed. updateApnDb() replaces
+only unedited rows and preserves user/carrier edits.
+
+---
+diff --git a/src/com/android/providers/telephony/TelephonyProvider.java b/src/com/android/providers/telephony/TelephonyProvider.java
+index 23718f4..86f568e 100644
+--- a/src/com/android/providers/telephony/TelephonyProvider.java
++++ b/src/com/android/providers/telephony/TelephonyProvider.java
+@@ -2545,6 +2545,15 @@ public class TelephonyProvider extends ContentProvider
+ 
+             // Add all APN related shared prefs to local log for dumpsys
+             if (DBG) addAllApnSharedPrefToLocalLog();
++        } else if (!apnSourceServiceExists(getContext()) && needApnDbUpdate()) {
++            // The APN DB is otherwise only checked for changes when ro.build.id
++            // changes. LineageOS keeps the AOSP build ID constant across
++            // builds, so a dirty flash would keep the old carriers table and
++            // newly added APNs (such as the Airtel IMS APNs) would never be
++            // loaded. updateApnDb() compares the apns-conf.xml checksum,
++            // replaces only unedited rows and preserves user/carrier edits.
++            localLog("onCreate: apns-conf.xml checksum changed; updating APN DB");
++            updateApnDb();
+         }
+ 
+         SharedPreferences sp = getContext().getSharedPreferences(ENFORCED_FILE,
