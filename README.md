@@ -1041,21 +1041,31 @@ GPS hardware built into the kernel (`CONFIG_MTK_COMBO_GPS=y`,
 `CONFIG_MTK_GPS=y`; the stock `gps_drv.ko` load is skipped). `BOARD_USES_MTK_GPS
 := true`; `ro.mtk_gps_support=1`.
 
-Observed behaviour: NMEA `$GNGGA` flows at ~1 Hz and the HAL starts, but there
-is no satellite fix indoors (`sv status` 0, zero location reports), and
-`mnld` repeatedly logs `GET_RTC_FAIL` from its `MTK_GPS_MSG_FIX_READY` RTC-info
-path (it compares the chip RTC and framework-injected time). A cold chip with
-no almanac/EPO and no valid time state is consistent with that. The network
-location provider is not available on this build (no GMS), which is expected,
-not a bug.
+The stock 8.1 `gps_drv` module also exposed the legacy
+`/sys/class/gpsdrv/gps/{pwrctl,suspend,status,state,pwrsave,rdelay}` ABI used by
+`mnld`, but the CPH2185-derived built-in STP driver did not carry that platform
+driver. As a result `mnld` logged `open /sys/class/gpsdrv/gps/state ... No such
+file or directory` and `mnl_get_state() = 0, 255` on every fix callback. The
+kernel driver now registers the `gpsdrv` class/device and implements the same
+six attributes backed by its driver state.
 
-Aiding caveat: the captured logs show `mnld`/`mtk_agpsd` being denied
-create/write on the `/data/agps_supl` SUPL sockets (`system_data_file` label)
-under the permissive policy. That is harmless today but would break
-SUPL/EPO on an enforcing build; those labels need fixing before shipping.
-Outdoor verification (with mobile data and automatic time on) is still
-pending: a real fix would show `$GNGGA` quality ≥ 1, GSV satellites and
-`GET_RTC_OK`.
+The common Android 10 MTK policy labels `/data/vendor/agps_supl` and
+`/data/vendor/gps`, while the stock 8.1 binaries still use `/data/agps_supl`,
+`/data/misc/gps`, `/data/gps_mnl` and the other legacy GPS data directories.
+`sepolicy/vendor/file_contexts` labels those legacy paths with the common
+`agpsd_data_file`, `gps_data_file` and `mnld_data_file` types, so the SUPL
+sockets and `mtkgps.dat` are no longer `system_data_file` and enforcing builds
+do not break AGPS/state persistence.
+
+Observed behaviour: the HAL starts and NMEA `$GNGGA` flows at ~1 Hz (~1229
+bytes/s including the multi-constellation sentences), and `mtk_agpsd` is
+running with the AGPS session. In the captured session Google Maps requested GPS
+for about 45 seconds but `dumpsys location` recorded no location reports; the
+battery CN0 metric shows the top-4 average CN0 stayed at/below 20 dB-Hz, which
+is consistent with an indoor/weak-signal cold start rather than a HAL start
+failure. Outdoor verification with sky view and mobile data is still pending: a
+real fix should show `$GNGGA` quality >= 1, satellites in view and location
+reports in `dumpsys location`.
 
 ## Telephony and IMS
 
@@ -1321,8 +1331,9 @@ without it `ISoundTriggerHw` never registers. `manifest.xml` declares
   confirm enrollment on device. The Silead backend does not need callback
   synthesis, but shares the trampoline and stale-notice suppression.
 * **Face**: forwarding to the OPPO backend is unverified on hardware.
-* **GPS**: no satellite fix has been observed yet; outdoor verification and
-  the `/data/agps_supl` SELinux labels are outstanding.
+* **GPS**: the legacy `gpsdrv` sysfs ABI and `/data` SELinux labels are fixed,
+  but an outdoor cold-start fix still needs verification with a clear sky view
+  and mobile data.
 * **SELinux** is permissive during bring-up; remove `androidboot.selinux=permissive`
   and the permissive domains before shipping.
 * **Codec2 / Vorbis**: kernel commit `3d6c8ef` routes Codec2's wildcard ION

@@ -79,3 +79,16 @@
 # gralloc.default.so is already labelled by system/sepolicy/vendor/file_contexts;
 # duplicating it here makes checkfc reject vendor_file_contexts.
 /(vendor|system/vendor)/lib(64)?/vendor\.mediatek\.hardware\.(mms@1\.[0-5]|pq@2\.0)_vendor\.so u:object_r:same_process_hal_file:s0
+
+### Legacy GPS/AGPS data paths ###
+# The Android 10 common MTK policy labels the moved /data/vendor/agps_supl and
+# /data/vendor/gps paths, but the stock 8.1 mnld/mtk_agpsd binaries and init
+# scripts still use the pre-Android-10 paths below.  Give them the common
+# agpsd_data_file/gps_data_file/mnld_data_file types so their existing policy
+# rules apply and the SUPL sockets / mtkgps.dat are not system_data_file.
+/data/agps_supl(/.*)?    u:object_r:agpsd_data_file:s0
+/data/gps_mnl(/.*)?      u:object_r:mnld_data_file:s0
+/data/misc/gps(/.*)?     u:object_r:gps_data_file:s0
+/data/mpe_mnl(/.*)?      u:object_r:mnld_data_file:s0
+/data/mnl_flp(/.*)?      u:object_r:mnld_data_file:s0
+/data/mnl_gfc(/.*)?      u:object_r:mnld_data_file:s0
