@@ -42,11 +42,13 @@ ro.mtk_zsdhdr_support=1
 ro.hardware.egl=mtk
 ro.surface_flinger.has_wide_color_display=false
 ro.surface_flinger.has_HDR_display=false
-# Keep SurfaceFlinger's normal backpressure propagation and extend it to client
-# composition (MT6765 common): disabling backpressure and latching unsignaled
-# video buffers lets the HWC/GPU queues get stuffed and can present incomplete
-# frames, which shows up as frame jitter during video playback.
-debug.sf.enable_gl_backpressure=1
+# Keep SurfaceFlinger backpressure propagation disabled: on this legacy MTK
+# HWC path, enabling it (debug.sf.enable_gl_backpressure) makes SF wait on and
+# skip frames when the previous present fence is late, causing global UI jank
+# in scrolling and open/close animations. Leave debug.sf.latch_unsignaled
+# unset (default 0) so incomplete video frames are not latched before their
+# acquire fence signals.
+debug.sf.disable_backpressure=1
 ro.opengles.version=196610
 ro.sf.hwrotation=0
 ro.mtk_blulight_def_support=1

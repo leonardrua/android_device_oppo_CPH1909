@@ -650,14 +650,16 @@ frame jitter. Two independent causes were found:
   those replay the same init table (`hx83112a` already initialized
   `0x55=0x00`). The kernel also picks up MediaTek's one-line dim-layer alpha
   fix (`sur_aen=1`, CR-Id `ALPS05294524`) for `DISP_BUFFER_ALPHA` layers.
-* `vendor.prop` set `debug.sf.latch_unsignaled=1` and
-  `debug.sf.disable_backpressure=1`. Latching unsignaled buffers lets
-  SurfaceFlinger present an incomplete video frame and janks the pipeline
-  when the fence resolves; disabling backpressure lets the HWC/GPU queues
-  fill up. Both MT6765 common trees dropped `debug.sf.latch_unsignaled` and
-  switched to `debug.sf.enable_gl_backpressure=1`; LineageOS 17.1 reads these
-  in `BufferLayer::latchUnsignaledBuffers()` and the SurfaceFlinger
-  constructor. The device tree now matches them.
+* `vendor.prop` set `debug.sf.latch_unsignaled=1`. Removing it stops
+  SurfaceFlinger from latching a video buffer before its acquire fence signals
+  (`BufferLayer::latchUnsignaledBuffers()`), avoiding incomplete frames.
+  `debug.sf.disable_backpressure=1` is kept: switching to
+  `debug.sf.enable_gl_backpressure=1` (as some newer MT6765 trees do) made SF
+  wait on and skip frames when the previous present fence was late, causing
+  global UI jank in scrolling and open/close animations on this 8.1 HWC path.
+  With backpressure disabled, SurfaceFlinger keeps its non-blocking frame
+  handling while `debug.sf.latch_unsignaled` stays at its AOSP default of 0.
+  The kernel CABC disable is what fixes the YouTube brightness pulsing/flicker.
 
 ### Hardware video decode crash (`media.codec`) — fixed
 
