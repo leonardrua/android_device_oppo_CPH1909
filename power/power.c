@@ -32,6 +32,14 @@
 #define TAP_TO_WAKE_NODE "/proc/touchpanel/double_tap_enable"
 #endif
 
+#ifndef PPM_USERLIMIT_NODE
+#define PPM_USERLIMIT_NODE "/proc/ppm/policy/userlimit_cpu_freq"
+#endif
+
+/* MT6765 has two CPU clusters; -1 leaves min unconstrained. */
+#define PPM_LOW_POWER_LIMIT "-1 1300000 -1 1300000"
+#define PPM_LOW_POWER_CLEAR "-1 -1 -1 -1"
+
 /*
  * Write a string to a procfs/sysfs node, retrying short writes and EINTR.
  * Returns 0 on success or a negative errno value on failure.
@@ -137,6 +145,19 @@ static void power_hint(struct power_module *module, power_hint_t hint,
     (void)data;
 
     switch (hint) {
+    case POWER_HINT_LOW_POWER: {
+        int32_t value = hint_value(data);
+        int ret = sysfs_write(PPM_USERLIMIT_NODE,
+                              value ? PPM_LOW_POWER_LIMIT
+                                    : PPM_LOW_POWER_CLEAR);
+
+        if (ret == 0)
+            ALOGI("Low power mode %s", value ? "enabled" : "disabled");
+        else
+            ALOGW("Failed to %s low power mode: %d",
+                  value ? "enable" : "disable", ret);
+        break;
+    }
     case POWER_HINT_SUSTAINED_PERFORMANCE: {
         int32_t value = hint_value(data);
         (void)value;

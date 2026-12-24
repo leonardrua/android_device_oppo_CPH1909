@@ -1045,6 +1045,25 @@ retry `BPF_OBJ_GET` with a zeroed `bpf_attr` when the flagged call returns
 `EINVAL`, so the pinned map opens without the read-only flag on older
 kernels while newer kernels keep the flagged path.
 
+That fixed the `Invalid argument` map opens, but Android 10's
+`BpfMap::iterate()`/`BpfNetworkStats` also fetch the first key with
+`BPF_MAP_GET_NEXT_KEY` and `key = NULL`. Linux 4.9 predates NULL-key
+iteration support (upstream commit `8fe4592438`, "bpf: map_get_next_key
+to return first key on NULL") and always `copy_from_user()`s the NULL
+key, returning `EFAULT`. That produced:
+
+```
+TrafficController: Failed to count the stats entry in map 17: Bad address
+BpfNetworkStats: failed to iterate per uid Stats map for detail traffic stats: Bad address
+```
+
+`NetworkStatsService` then threw `Failed to parse network stats`, so data
+usage never advanced (no data-warning or data-limit notifications) and
+`BatteryExternalStatsWorker` failed every update. Kernel commit
+`90b7988b7` backports the NULL-key handling to `map_get_next_key()`,
+`htab_map_get_next_key()` and `array_map_get_next_key()` so map iteration
+starts at the first element.
+
 ### Bluetooth
 
 The stock Bluetooth stack runs with the AOSP stack tuning from
@@ -1308,10 +1327,18 @@ writes `1`/`0` to `TARGET_TAP_TO_WAKE_NODE`. The node is labelled `proc_dt2w`
 and `hal_power_default` may write it, so DT2W works without the permissive
 bring-up. The module's sysfs writer uses `O_CLOEXEC` and retries `EINTR`/short
 writes; invalid feature/hint data is ignored safely, and `power_open()`
-validates its arguments and returns `-ENOMEM`/`-EINVAL` on failure. Sustained
-performance and VR-mode hints are advisory only (verbose-logged): the MTK
-perfmgr/FPSGO/GED controls are a separate vendor HAL interface and are not
-writable by `hal_power_default` under the current SELinux policy.
+validates its arguments and returns `-ENOMEM`/`-EINVAL` on failure.
+
+`POWER_HINT_LOW_POWER` forwards Battery Saver to MTK's PPM user CPU limit
+node `/proc/ppm/policy/userlimit_cpu_freq` (`proc_ppm`):
+enabling writes `-1 1300000 -1 1300000` to cap both MT6765 clusters at
+1.3 GHz, and disabling restores `-1 -1 -1 -1` (unconstrained). Previously
+the hint was ignored, leaving Battery Saver with no CPU frequency effect;
+`sepolicy/vendor/hal_power_default.te` allows `hal_power_default` to write
+`proc_ppm`. Sustained performance and VR-mode hints remain advisory only
+(verbose-logged): their MTK perfmgr/FPSGO/GED controls are a separate
+vendor HAL interface and are not writable by `hal_power_default` under the
+current SELinux policy.
 
 The top-level `Android.mk` ends with `include $(call all-makefiles-under,$(LOCAL_PATH))`.
 That include is load-bearing: Soong's finder (`FindFirstNamedAt`) stops
@@ -1387,4 +1414,6 @@ adb logcat -s FingerprintService BiometricService FingerprintShim RBS-Fingerprin
 # enroll a fingerprint: expect no "Internal cleanup in progress" wedge
 adb logcat -s MNLD GnssHAL mtk_agpsd                     # outdoors, data on
 adb shell dumpsys location                              # location reports > 0 on fix
+# toggle Battery Saver: expect both clusters capped at 1.3 GHz, then -1 reset
+adb shell cat /proc/ppm/policy/userlimit_cpu_freq
 ```

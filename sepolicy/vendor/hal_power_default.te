@@ -6,3 +6,7 @@
 
 # DT2W: power.mt6765 opens TARGET_TAP_TO_WAKE_NODE O_WRONLY.
 allow hal_power_default proc_dt2w:file rw_file_perms;
+
+# Battery Saver: power.mt6765 writes PPM user CPU frequency limits.
+allow hal_power_default proc_ppm:dir r_dir_perms;
+allow hal_power_default proc_ppm:file rw_file_perms;
