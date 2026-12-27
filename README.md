@@ -1255,6 +1255,10 @@ the donor stack enabled. `configs/apns-custom.conf` adds the missing IMS APNs
 `BoardConfig.mk` points `CUSTOM_APNS_FILE` at it, which Lineage's
 `custom_apns.py` merges into the world list by carrier name. The built
 `/product/etc/apns-conf.xml` was verified to contain the Airtel IMS entries.
+The same file now also carries an Indosat IMS APN (`51001`, `apn="ims"`):
+on-device testing on an Indosat SIM showed `mVopsSupport=1` with no IMS PDN
+ever built (`simCallManager=null`, empty `CapabilityChangeRequest`), because
+neither an `ims` APN nor a VoLTE carrier-config entry existed for 51001.
 Note that a dirty flash keeps the old APN database: TelephonyProvider only
 runs `updateApnDb()` from `onCreate()` when `ro.build.id` changes, and
 LineageOS 17.1 keeps `QQ3A.200805.001` across builds, so a data wipe (or a
@@ -1271,7 +1275,8 @@ disables the voice-over-LTE capability in `updateVolteFeatureValue()` and
 `updateImsServiceConfig()` turns IMS off, so the framework never registers
 even when the IMS service is bound. `overlay/packages/apps/CarrierConfig/res/xml/vendor.xml`
 sets `carrier_volte_available_bool=true` for the Airtel MCC/MNC list (the same
-networks as `configs/apns-custom.conf`). The filters are written per MCC/MNC
+networks as `configs/apns-custom.conf`) and for Indosat `51001` (see above).
+The filters are written per MCC/MNC
 because LineageOS 17.1's `DefaultCarrierConfigService.checkFilters()` compares
 attribute values literally (no comma-separated lists, and its `cid` check
 compares a String to an int). The donor RMX1941 tree ships the same Airtel

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Torch/flashlight feature declaration. PackageManager.FEATURE_CAMERA_FLASH
+    ("android.hardware.flashlight") is not declared by
+    handheld_core_hardware.xml or android.hardware.camera.flash-autofocus.xml
+    (they provide android.hardware.camera.flash instead), so without this file
+    SystemUI's FlashlightController reports no flashlight and the QS tile
+    stays unavailable even though the kernel flashlight driver and the MTK
+    camera HAL flash unit are present.
+-->
+<permissions>
+    <feature name="android.hardware.flashlight" />
+</permissions>

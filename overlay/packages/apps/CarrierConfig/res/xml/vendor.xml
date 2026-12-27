@@ -116,4 +116,12 @@
         <boolean name="carrier_volte_available_bool" value="true" />
         <boolean name="carrier_vt_available_bool" value="true" />
     </carrier_config>
+    <!-- Indosat Ooredoo (51001): same missing carrier_volte_available_bool
+         default as Airtel above; without it ImsManager disables the MmTel
+         capabilities (empty CapabilityChangeRequest) and no IMS PhoneAccount
+         is created on this network. -->
+    <carrier_config mcc="510" mnc="01">
+        <boolean name="carrier_volte_available_bool" value="true" />
+        <boolean name="carrier_vt_available_bool" value="true" />
+    </carrier_config>
 </carrier_config_list>
