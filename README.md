@@ -1255,16 +1255,11 @@ the donor stack enabled. `configs/apns-custom.conf` adds the missing IMS APNs
 (the same `ims`/`IPV4V6` entries the donor RMX1941 tree ships) and
 `BoardConfig.mk` points `CUSTOM_APNS_FILE` at it, which Lineage's
 `custom_apns.py` merges into the world list by carrier name. The built
-`/product/etc/apns-conf.xml` was verified to contain the Airtel IMS entries,
-but a dirty flash still left the old APN database in place: TelephonyProvider
-only runs `updateApnDb()` from `onCreate()` when `ro.build.id` changes, and
-LineageOS 17.1 keeps `QQ3A.200805.001` across builds. In the 2026-12-24
-logs `mAllApnSettings` still contained only Airtel GPRS/Live/MMS while the
-image already had the IMS entries, and `buildWaitingApns: requestedApnType=ims`
-returned `0 APNs in the list: []`. `patches/0016` makes `TelephonyProvider`
-check its existing `apns-conf.xml` checksum even when the build ID is
-unchanged; `updateApnDb()` only refreshes when the checksum differs, replaces
-only unedited rows and preserves user/carrier edits.
+`/product/etc/apns-conf.xml` was verified to contain the Airtel IMS entries.
+Note that a dirty flash keeps the old APN database: TelephonyProvider only
+runs `updateApnDb()` from `onCreate()` when `ro.build.id` changes, and
+LineageOS 17.1 keeps `QQ3A.200805.001` across builds, so a data wipe (or a
+build-ID bump) is needed for the refreshed list to take effect.
 
 Carrier configuration must allow VoLTE as well. `ImsManager.isVolteEnabledByPlatform()`
 requires both the framework capability
