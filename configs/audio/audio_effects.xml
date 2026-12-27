@@ -5,11 +5,15 @@
     (audio_effects_conf v2.0). The library list, effect names and UUIDs are the
     uncommented entries of the stock file, unchanged.
 
-    The path attribute must contain "/lib/soundfx/"; libeffects then resolves
-    each library name against /odm/lib{,64}/soundfx, /vendor/lib{,64}/soundfx
-    and /system/lib{,64}/soundfx (EffectsConfig.h LD_EFFECT_LIBRARY_PATH). The
-    standard effects therefore load from AOSP 17.1's source-built
-    /system/lib{,64}/soundfx libraries, which match this Android version.
+    Library paths are bare file names, as in AOSP's default XML: the XML
+    loader (EffectsXmlConfigLoader resolveLibrary) prefixes each path with
+    the first existing entry of LD_EFFECT_LIBRARY_PATH
+    (/odm/lib{,64}/soundfx, /vendor/lib{,64}/soundfx,
+    /system/lib{,64}/soundfx). Absolute .conf-style paths such as
+    "/vendor/lib/soundfx/libbundlewrapper.so" therefore never resolve
+    (they become ".../soundfx//vendor/lib/soundfx/..."), every library is
+    skipped and AudioFlinger cannot create any effect. The libraries are
+    AOSP 17.1's source-built soundfx modules from base_vendor.mk.
 
     Dirac entries from the stock file are omitted: the stock libdirac.so
     (and libDiracAPI_SHARED.so) are 32-bit ARM only and the stock Dirac
@@ -18,11 +22,11 @@
 -->
 <audio_effects_conf version="2.0" xmlns="http://schemas.android.com/audio/audio_effects_conf/v2_0">
     <libraries>
-        <library name="bundle" path="/vendor/lib/soundfx/libbundlewrapper.so"/>
-        <library name="reverb" path="/vendor/lib/soundfx/libreverbwrapper.so"/>
-        <library name="visualizer" path="/vendor/lib/soundfx/libvisualizer.so"/>
-        <library name="downmix" path="/vendor/lib/soundfx/libdownmix.so"/>
-        <library name="loudness_enhancer" path="/vendor/lib/soundfx/libldnhncr.so"/>
+        <library name="bundle" path="libbundlewrapper.so"/>
+        <library name="reverb" path="libreverbwrapper.so"/>
+        <library name="visualizer" path="libvisualizer.so"/>
+        <library name="downmix" path="libdownmix.so"/>
+        <library name="loudness_enhancer" path="libldnhncr.so"/>
     </libraries>
 
     <effects>
