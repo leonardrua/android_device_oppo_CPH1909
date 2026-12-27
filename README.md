@@ -155,6 +155,7 @@ is historical: there is no `0003` in the current set.)
 | `0009-wpa-supplicant-build-hostapd-only` | `external/wpa_supplicant_8` | build the AOSP hostapd HIDL service without replacing the stock supplicant |
 | `0010-proxycontroller-skip-noop-capability-revert` | `frameworks/opt/telephony` | don't re-issue radio-capability reverts that change nothing; the MTK RIL never completes transactions, so the 45 s timeout retry loop was resetting the modem via `AT+EFUN` forever |
 | `0011-emergency-number-tracker-ecclist` | `frameworks/opt/telephony` | parse MTK `ril.ecclist` `number,mcc;` entries correctly and drop the bogus `08` trunk prefix from the no-SIM fallback (was classifying every `08…` number as an emergency number) |
+| `0016-telephony-mtk-ussd-release-finish` | `frameworks/opt/telephony` | treat MTK USSD `NW_RELEASE` as completion so the final message reaches the pending MMI; unconditional for this MTK device |
 
 ### CI workflows
 
