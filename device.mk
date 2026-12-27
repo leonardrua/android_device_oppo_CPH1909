@@ -336,13 +336,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/configs/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml
 
-# FM radio app. The broadcastradio HAL and MT6631 FM driver
-# (CONFIG_MTK_FMRADIO) were already present, but no FM app shipped, so FM
-# had no UI. FMRadio is the LineageOS 17.1 packages/apps/FMRadio module
-# (com.android.fmradio, with its privapp whitelist as a required module).
-PRODUCT_PACKAGES += \
-    FMRadio
-
 # Biometrics / fingerprint
 #
 # The CPH1909 uses a Silead sensor behind /dev/silead_fp (CONFIG_SILEAD_FP=y in
