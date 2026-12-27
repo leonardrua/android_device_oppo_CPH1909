@@ -595,13 +595,12 @@ blobs and their rc files actually read, grouped by subsystem (Audio, Dirac,
 Camera, Display, DRM, Media, FM, GPS, Radio, IMS, Modem/CCCI, Wi-Fi, Bluetooth,
 WFD, Platform, Storage, USB, Dalvik, Power, Misc). Notable:
 
-* **Audio**: `ro.audio.ignore_effects=true` (keeps AudioFlinger from loading
-  the 8.1 effects path, which could crash `libeffects.so` and watchdog-reboot
-  `system_server`; as a `ro.*` property it cannot be overridden by stale
-  `/data/property` values), Dirac tuning properties, and
-  `ro.audio.usb.period_us=16000`. `configs/audio/audio_effects.xml` is kept
-  in the tree so effects can be re-enabled by removing the property once
-  the crash path is understood.
+* **Audio**: Dirac tuning properties and `ro.audio.usb.period_us=16000`.
+  Audio effects are enabled (`ro.audio.ignore_effects` unset, so libeffects
+  loads `configs/audio/audio_effects.xml`, installed as
+  `/vendor/etc/audio_effects.xml`); the stock Dirac effect entries are
+  omitted there because the stock Dirac libraries/services are 32-bit-only
+  and not shipped.
 * **Display/graphics**: `ro.hardware.egl=mtk` (the Android 10 EGL loader
   appends it to `libEGL_`; this device ships `libEGL_mtk.so`), the
   `has_wide_color_display`/`has_HDR_display` flags, and
