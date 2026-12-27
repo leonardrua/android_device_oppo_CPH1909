@@ -735,7 +735,10 @@ vendor/etc/media_codecs_ffmpeg.xml
 vendor/etc/media_codecs_mediatek_audio.xml
 vendor/etc/media_codecs_mediatek_video.xml
 vendor/etc/media_codecs_performance.xml
-vendor/etc/media_profiles.xml
+# vendor/etc/media_profiles.xml
+#     Deliberately NOT listed. device.mk installs the identical stock file
+#     as /vendor/etc/media_profiles_V1_0.xml, the only vendor name Android
+#     10's MediaProfiles searches. Nothing reads the stock path.
 vendor/etc/mmi_audio/rec.wav
 vendor/etc/mmi_audio/spk.wav
 vendor/etc/mmigroup/CommonParam.json
