@@ -59,11 +59,6 @@ ro.mtk_perf_simple_start_win=1
 ro.mtk_perf_fast_start_win=1
 ro.mtk_perf_response_time=1
 
-# ADB: stock 4.9 ffs_user_copy_worker faults with fs=KERNEL_DS on every shell.
-# Disable adbd's nonblocking FunctionFS path (adb/daemon/usb.cpp:740-748).
-persist.adb.nonblocking_ffs=0
-ro.adb.nonblocking_ffs=0
-
 # RescueParty
 # Stock CPH1909 ships persist.sys.disable_rescue=true in both
 # system/build_default.prop and vendor/build_185*.prop. Without it, a
