@@ -68,12 +68,3 @@ service wifi_hal_legacy /vendor/bin/hw/android.hardware.wifi@1.0-service
     user wifi
     group wifi gps inet net_raw net_admin
     capabilities NET_RAW NET_ADMIN
-
-on init
-    # The kernel's FunctionFS AIO worker now sets USER_DS around its
-    # copy_to_user() (kernel commit 4fc291340), so adbd's default
-    # nonblocking FFS path no longer faults. Clear the persisted
-    # persist.adb.nonblocking_ffs=0 that older builds left in
-    # /data/property so upgraded installs also return to that path;
-    # adbd checks the persist prop before the ro one (daemon/usb.cpp).
-    setprop persist.adb.nonblocking_ffs ""
