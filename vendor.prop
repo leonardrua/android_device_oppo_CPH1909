@@ -239,6 +239,11 @@ ro.oem_unlock_supported=1
 
 # USB
 persist.sys.usb.config=mtp
+# Stock OTG gate: stock init writes 1 to power_supply usb/otg_switch when
+# this is true, which lets the kernel honor IDDIG interrupts and enter USB
+# host mode. The kernel also defaults otg_switch on; keep the prop for
+# stock parity (ColorOS Settings toggled this at runtime).
+persist.sys.oppo.otg_support=true
 ro.sys.usb.bicr=no
 ro.sys.usb.charging.only=yes
 ro.sys.usb.mtp.whql.enable=0
