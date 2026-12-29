@@ -1102,11 +1102,22 @@ The stock Bluetooth stack runs with the AOSP stack tuning from
 `bluetooth/bdroid_buildcfg.h` (wired in via
 `BOARD_BLUETOOTH_BDROID_BUILDCFG_INCLUDE_DIR`): default local name
 "OPPO A5s", vendor BLE extensions enabled for the MTK `libbt-vendor`,
-wide-band speech preferred, and a 1000 ms disable delay for the combo
-firmware. The MTK-specific `bt_stack.conf`/firmware config in the stock
-dump is read only by MediaTek's patched `bluetooth.default.so`, which is
-not shipped (`persist.bluetooth.a2dp_offload.disabled=true` is set for the
-prefix-less name the AOSP stack reads).
+and a 1000 ms disable delay for the combo firmware.
+`DISABLE_WBS TRUE`, `BTIF_HF_WBS_PREFERRED FALSE` and
+`BTM_SCO_ENHANCED_SYNC_ENABLED FALSE` force the simplest SCO path
+(CVSD over legacy Setup Synchronous Connection) because the AOSP 10 HFP AG
+stack defaults to mSBC/eSCO, which the MTK combo firmware can reject; when
+SCO setup fails, calls stay on the phone earpiece even though the headset
+shows connected. The MTK-specific `bt_stack.conf`/firmware config in the
+stock dump is read only by MediaTek's patched `bluetooth.default.so`,
+which is not shipped (`persist.bluetooth.a2dp_offload.disabled=true` is set
+for the prefix-less name the AOSP stack reads).
+
+Call-audio routing also uses `configs/audio/audio_policy_configuration.xml`,
+a copy of the stock policy overriding it with Android 10-correct BT SCO
+port masks: the stock file declared `AUDIO_CHANNEL_OUT_STEREO` for BT SCO
+output ports and even for the BT SCO Headset Mic input port
+(`AUDIO_CHANNEL_IN_MONO` is required).
 
 ### GPS / GNSS
 

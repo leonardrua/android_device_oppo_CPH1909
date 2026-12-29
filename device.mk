@@ -333,8 +333,11 @@ PRODUCT_PACKAGES += \
 # Audio effects: the stock ColorOS audio_effects.conf converted to the Android 10
 # XML format. libeffects reads /odm/etc, /vendor/etc then /system/etc
 # audio_effects.xml, so this vendor copy takes precedence over AOSP's default.
+# Audio policy: stock CPH1909 policy with Android 10 BT SCO channel masks
+# (see the header of configs/audio/audio_policy_configuration.xml).
 PRODUCT_COPY_FILES += \
-    $(DEVICE_PATH)/configs/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml
+    $(DEVICE_PATH)/configs/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \
+    $(DEVICE_PATH)/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml
 
 # Biometrics / fingerprint
 #

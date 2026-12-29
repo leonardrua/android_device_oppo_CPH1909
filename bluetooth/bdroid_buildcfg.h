@@ -33,8 +33,20 @@
  */
 #define BLE_VND_INCLUDED     TRUE
 
-/* Wide-band speech (mSBC) is supported by the combo chip. */
-#define BTIF_HF_WBS_PREFERRED TRUE
+/* Wide-band speech (mSBC) is disabled for bring-up: the AOSP 10 HFP AG
+ * stack negotiates mSBC by default (DISABLE_WBS defaults FALSE in
+ * system/bt/internal_include/bt_target.h); the legacy BTIF_HF_WBS_PREFERRED
+ * macro is only used by the HFP client. Force narrowband CVSD so the MTK
+ * controller/firmware uses the simplest supported SCO path. */
+#define DISABLE_WBS           TRUE
+#define BTIF_HF_WBS_PREFERRED FALSE
+
+/* Do not use HCI Enhanced Setup Synchronous Connection. Some MTK combo
+ * firmware advertises eSCO support but rejects the Q stack's enhanced SCO
+ * parameters, so SCO never opens and call audio stays on the phone speaker.
+ * The default in bt_target.h is TRUE ("work around a controller bug that
+ * reports supporting enhanced synchronous commands"). */
+#define BTM_SCO_ENHANCED_SYNC_ENABLED FALSE
 
 /* ACL connection limit (matches the Q stack default of 7). */
 #define MAX_ACL_CONNECTIONS  7
