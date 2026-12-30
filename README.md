@@ -151,7 +151,6 @@ is historical: there is no `0003` in the current set.)
 | `0005-camera2-bottom-bar-zero-measure` | `packages/apps/Camera2` | fix `BottomBar.onMeasure()` crash on 0-sized spec |
 | `0006-init-mtk-bootmode` | `system/core` | derive `ro.bootmode` from MTK sysfs for offline charging |
 | `0007-wifi-init-iface-before-supplicant` | `frameworks/opt/net/wifi` | restore O/O-MR1 supplicant start order |
-| `0008-proxycontroller-empty-modem-id` | `frameworks/opt/telephony` | MTK RIL reports empty logicalModemIds; don't fail every radio-capability transaction as a duplicate (voice/SMS wedge + retry storm) |
 | `0009-wpa-supplicant-build-hostapd-only` | `external/wpa_supplicant_8` | build the AOSP hostapd HIDL service without replacing the stock supplicant |
 | `0010-proxycontroller-skip-noop-capability-revert` | `frameworks/opt/telephony` | don't re-issue radio-capability reverts that change nothing; the MTK RIL never completes transactions, so the 45 s timeout retry loop was resetting the modem via `AT+EFUN` forever |
 | `0011-emergency-number-tracker-ecclist` | `frameworks/opt/telephony` | parse MTK `ril.ecclist` `number,mcc;` entries correctly and drop the bogus `08` trunk prefix from the no-SIM fallback (was classifying every `08…` number as an emergency number) |
@@ -1229,7 +1228,11 @@ so it reports the failure and clears the transaction instead of
 re-issuing it. Genuine RAF changes keep the existing revert behaviour.
 After this fix, expect one capability transaction (and its `AT+EFUN`)
 during boot-time setup and no further `ProxyController` timeouts or
-modem resets at idle.
+modem resets at idle. The companion duplicate-modem-ID failure (former
+`patches/0008`) is fixed at the source by the donor RIL, whose
+`RfxRilUtils::getLogicalModemId` fills distinct `modem_sys%d_ps%d` IDs
+in GET responses and capability URCs (the stock 8.1 RIL left them
+empty), so that patch was removed.
 
 ### Emergency-number misclassification (08… numbers treated as emergency)
 
