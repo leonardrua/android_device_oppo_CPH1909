@@ -1680,7 +1680,7 @@ vendor/lib64/libstagefrighthw.so
 vendor/lib64/libstface_fd_api.so
 vendor/lib64/libstface_seg_ocl.so
 vendor/lib64/libstrongswan.so
--vendor/lib64/libsysenv.so
+vendor/lib64/libsysenv.so
 vendor/lib64/libthha.so
 vendor/lib64/libbacktrace.so
 vendor/lib64/libudf.so
