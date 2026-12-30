@@ -101,6 +101,9 @@ ril.radiooff.poweroffMD=0
 ril.read.imsi=1
 ril.specific.sm_cause=0
 ril.telephony.mode=0
+# Donor Android 10 RIL daemon starts on vendor.ril.mtk (see rild.rc);
+# set it here so fusion RIL starts at boot independent of modem init order.
+vendor.ril.mtk=1
 ro.radio.simcount=2
 ro.telephony.default_network=9,9
 ro.telephony.sim.count=2

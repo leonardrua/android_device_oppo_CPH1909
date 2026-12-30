@@ -1155,20 +1155,33 @@ reports in `dumpsys location`.
 
 ## Telephony and IMS
 
-### RIL Parcel ABI (mtkfusionrild)
+### RIL HAL (donor Android 10 fusion RIL)
 
-`mtkfusionrild` aborted with `stack corruption detected (-fstack-protector)`
-in `RilOemClient::executeThermal()`: the 8.1 blob was built against 8.1's
-`libbinder`, where `sizeof(android::Parcel)` is 104 bytes, while Android 10's
-Parcel is 120 bytes (two fields inserted before the flags; `mOpenAshmemSize`
-moved from offset 96 to 112). `Parcel::initState()` writes that field eight
-bytes past the 8.1-sized object, landing on the stack canary in the thermal
-handlers and overflowing heap allocations in the two AGPS handlers.
-`tools/patch-mtk-ril-parcel-abi.py` applies eight instruction patches to the
-stock 64-bit blob (move two Parcels to a free stack slot, grow two heap
-allocations from 104 to 120 bytes, move `requestComplete()`'s saved `x25`),
-and `extract-files.sh` runs it after adding `libutilscallstack.so`. Only the
-64-bit copy is loaded by the 64-bit daemon; the 32-bit copy is skipped.
+The RIL stack is the Android 10 donor set from the Realme C2 RMX1941 dump
+(same provenance as the IMS APK): `mtkfusionrild` (started by `rild.rc` as
+`vendor.ril-daemon-mtk` on `vendor.ril.mtk=1`), `libmtk-ril.so`,
+`librilfusion.so` and their `libmtk*` support closure, plus
+`vendor.mediatek.hardware.mtkradioex@1.0`–`1.3` and
+`vendor.mediatek.hardware.radio_op@1.1`–`2.0` (all 64-bit; the donor ships
+no 32-bit RIL). This registers `android.hardware.radio@1.4`
+(`slot1`/`slot2`, `imsAospSlot1/2`, `em*`, `se*`), `radio.config@1.1` and
+`vendor.mediatek.hardware.mtkradioex@1.3` (`imsSlot1/2`, `mtkSlot1/2`, …),
+which is what the manifest declares and what the donor `com.mediatek.ims`
+queries (`IMtkRadioEx` on `imsSlot1`) for IMS provisioning.
+
+The stock 8.1 RIL registered none of the mtkradioex instances, so
+`getMtkRadioProxy` failed with `NoSuchElementException`, every
+`getProvisionedValue` returned `RADIO_NOT_AVAILABLE`, IMS never registered
+and VoLTE-only carriers (e.g. Jio) had no working voice. The 8.1 blobs
+(`vendor.mediatek.hardware.radio@2.x_vendor`, 32-bit `libmtk-ril`/
+`librilfusion`, `librilutilsmtk`) are removed.
+
+Being a native Android 10 build, the donor `libmtk-ril.so` needs none of
+the old eight `tools/patch-mtk-ril-parcel-abi.py` instruction patches (the
+8.1 blob's 104-byte `Parcel` overflowed Android 10's 120-byte `Parcel` and
+aborted `mtkfusionrild` in `RilOemClient::executeThermal()`). The patch
+tool and its `extract-files.sh` hook are retired; `libmtk-ril.so` is a
+`-` donor import in `proprietary-files.txt`.
 
 ### Incoming-call approval (EAIC mode)
 
@@ -1181,8 +1194,9 @@ MTK vendor indication (`incomingCallIndication` /
 callee never rings while the caller rings out. Mode 3 lets the
 modem approve calls itself and report them through the standard
 call-state indication. `tools/patch-mtk-eaic-mode.py` flips the
-single mode digit in both `libmtk-ril.so` copies (hooked in
-`extract-files.sh` next to the Parcel patch). This is the blob-side
+single mode digit in the donor `libmtk-ril.so` (hooked in
+`extract-files.sh`; the shipped blob already carries `AT+EAIC=3`).
+This is the blob-side
 equivalent of phh's GSI `AT+EAIC=2`→`=3` rewrite, chosen over the
 framework-side MTK-callback registration (AndyCGYan telephony
 patch 0005): that needs a `vendor.mediatek.hardware.radio-V2.0-java`

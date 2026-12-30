@@ -206,17 +206,16 @@ function blob_fixup() {
         vendor/lib*/libmtkcam_sysutils.so)
             patchelf --add-needed "libutilscallstack.so" "${2}"
             ;;
-        vendor/lib*/libmtk-ril.so)
-            patchelf --add-needed "libutilscallstack.so" "${2}"
-            # The 8.1 blob reserves the 8.1 Parcel size (104 bytes), but
-            # Android 10's libbinder Parcel is 120 bytes.  Move the two
-            # thermal-handler Parcels down by 8 bytes and grow the two AGPS
-            # heap allocations; see the script for the full explanation.
-            python3 "${MY_DIR}/tools/patch-mtk-ril-parcel-abi.py" "${2}"
-            # AT+EAIC=2 makes the modem hold incoming calls for framework
-            # approval via the MTK vendor indication that AOSP RILJ never
-            # registers; mode 3 lets the modem approve and report through
-            # the standard indication instead. See script header.
+        vendor/lib64/libmtk-ril.so)
+            # Donor Android 10 (RMX1941 QP1A) blob: built against Android
+            # 10's libbinder, so the 8.1 Parcel-ABI patches no longer
+            # apply. The entry is '-' in proprietary-files.txt (donor
+            # import, not re-extracted); this fixup only runs if the
+            # marker is dropped. AT+EAIC=2 makes the modem hold incoming
+            # calls for framework approval via the MTK vendor indication
+            # that AOSP RILJ never registers; mode 3 lets the modem
+            # approve and report through the standard indication instead.
+            # See script header.
             python3 "${MY_DIR}/tools/patch-mtk-eaic-mode.py" "${2}"
             ;;
         vendor/lib*/libcam.camadapter.so)

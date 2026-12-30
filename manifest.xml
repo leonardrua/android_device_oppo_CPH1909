@@ -218,14 +218,18 @@
         </interface>
         <fqname>@1.0::IPower/default</fqname>
     </hal>
-    <hal format="hidl">
+    <hal format="hidl" override="true">
         <name>android.hardware.radio</name>
         <transport>hwbinder</transport>
-        <version>1.1</version>
+        <version>1.2</version>
         <interface>
             <name>IRadio</name>
-            <instance>imsrild1</instance>
-            <instance>imsrild2</instance>
+            <instance>em1</instance>
+            <instance>em2</instance>
+            <instance>imsAospSlot1</instance>
+            <instance>imsAospSlot2</instance>
+            <instance>se1</instance>
+            <instance>se2</instance>
             <instance>slot1</instance>
             <instance>slot2</instance>
         </interface>
@@ -234,26 +238,36 @@
             <instance>slot1</instance>
             <instance>slot2</instance>
         </interface>
-        <fqname>@1.1::IRadio/imsrild1</fqname>
-        <fqname>@1.1::IRadio/imsrild2</fqname>
-        <fqname>@1.1::IRadio/slot1</fqname>
-        <fqname>@1.1::IRadio/slot2</fqname>
-        <fqname>@1.1::ISap/slot1</fqname>
-        <fqname>@1.1::ISap/slot2</fqname>
+        <fqname>@1.2::IRadio/em1</fqname>
+        <fqname>@1.2::IRadio/em2</fqname>
+        <fqname>@1.2::IRadio/imsAospSlot1</fqname>
+        <fqname>@1.2::IRadio/imsAospSlot2</fqname>
+        <fqname>@1.2::IRadio/se1</fqname>
+        <fqname>@1.2::IRadio/se2</fqname>
+        <fqname>@1.2::IRadio/slot1</fqname>
+        <fqname>@1.2::IRadio/slot2</fqname>
+        <fqname>@1.2::ISap/slot1</fqname>
+        <fqname>@1.2::ISap/slot2</fqname>
+        <fqname>@1.4::IRadio/em1</fqname>
+        <fqname>@1.4::IRadio/em2</fqname>
+        <fqname>@1.4::IRadio/imsAospSlot1</fqname>
+        <fqname>@1.4::IRadio/imsAospSlot2</fqname>
+        <fqname>@1.4::IRadio/se1</fqname>
+        <fqname>@1.4::IRadio/se2</fqname>
+        <fqname>@1.4::IRadio/slot1</fqname>
+        <fqname>@1.4::IRadio/slot2</fqname>
     </hal>
-    <hal format="hidl">
-        <name>android.hardware.radio.deprecated</name>
+<hal format="hidl">
+        <name>android.hardware.radio.config</name>
         <transport>hwbinder</transport>
-        <version>1.0</version>
+        <version>1.1</version>
         <interface>
-            <name>IOemHook</name>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
+            <name>IRadioConfig</name>
+            <instance>default</instance>
         </interface>
-        <fqname>@1.0::IOemHook/slot1</fqname>
-        <fqname>@1.0::IOemHook/slot2</fqname>
+        <fqname>@1.1::IRadioConfig/default</fqname>
     </hal>
-    <hal format="hidl">
+        <hal format="hidl">
         <name>android.hardware.renderscript</name>
         <transport arch="32+64">passthrough</transport>
         <version>1.0</version>
@@ -428,17 +442,7 @@
         </interface>
         <fqname>@1.1::IMtkGnss/default</fqname>
     </hal>
-    <hal format="hidl">
-        <name>vendor.mediatek.hardware.imsa</name>
-        <transport>hwbinder</transport>
-        <version>1.0</version>
-        <interface>
-            <name>IImsa</name>
-            <instance>imsa</instance>
-        </interface>
-        <fqname>@1.0::IImsa/imsa</fqname>
-    </hal>
-    <hal format="hidl">
+        <hal format="hidl">
         <name>vendor.mediatek.hardware.keyinstall</name>
         <transport>hwbinder</transport>
         <version>1.0</version>
@@ -606,45 +610,46 @@
         </interface>
         <fqname>@1.0::IPresence/presence_hal_service</fqname>
     </hal>
-    <hal format="hidl">
-        <name>vendor.mediatek.hardware.radio</name>
+    <hal format="hidl" override="true">
+        <name>vendor.mediatek.hardware.mtkradioex</name>
         <transport>hwbinder</transport>
-        <version>1.1</version>
+        <version>1.3</version>
         <interface>
-            <name>IRadio</name>
-            <instance>imsrild1</instance>
-            <instance>imsrild2</instance>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
+            <name>IMtkRadioEx</name>
+            <instance>imsSlot1</instance>
+            <instance>imsSlot2</instance>
+            <instance>mtkAssist1</instance>
+            <instance>mtkAssist2</instance>
+            <instance>mtkCap1</instance>
+            <instance>mtkCap2</instance>
+            <instance>mtkEm1</instance>
+            <instance>mtkEm2</instance>
+            <instance>mtkRcs1</instance>
+            <instance>mtkRcs2</instance>
+            <instance>mtkSe1</instance>
+            <instance>mtkSe2</instance>
+            <instance>mtkSlot1</instance>
+            <instance>mtkSlot2</instance>
         </interface>
-        <interface>
-            <name>ISap</name>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
-        </interface>
-        <fqname>@1.1::IRadio/imsrild1</fqname>
-        <fqname>@1.1::IRadio/imsrild2</fqname>
-        <fqname>@1.1::IRadio/slot1</fqname>
-        <fqname>@1.1::IRadio/slot2</fqname>
-        <fqname>@1.1::ISap/slot1</fqname>
-        <fqname>@1.1::ISap/slot2</fqname>
+        <fqname>@1.3::IMtkRadioEx/imsSlot1</fqname>
+        <fqname>@1.3::IMtkRadioEx/imsSlot2</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkAssist1</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkAssist2</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkCap1</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkCap2</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkEm1</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkEm2</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkRcs1</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkRcs2</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkSe1</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkSe2</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkSlot1</fqname>
+        <fqname>@1.3::IMtkRadioEx/mtkSlot2</fqname>
     </hal>
-    <hal format="hidl">
-        <name>vendor.mediatek.hardware.radio.deprecated</name>
-        <transport>hwbinder</transport>
-        <version>1.1</version>
-        <interface>
-            <name>IOemHook</name>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
-        </interface>
-        <fqname>@1.1::IOemHook/slot1</fqname>
-        <fqname>@1.1::IOemHook/slot2</fqname>
-    </hal>
-    <hal format="hidl">
+        <hal format="hidl">
         <name>vendor.mediatek.hardware.radio_op</name>
         <transport>hwbinder</transport>
-        <version>1.1</version>
+        <version>2.0</version>
         <interface>
             <name>IRadioOp</name>
             <instance>OpImsRILd1</instance>
@@ -652,47 +657,12 @@
             <instance>slot1</instance>
             <instance>slot2</instance>
         </interface>
-        <fqname>@1.1::IRadioOp/OpImsRILd1</fqname>
-        <fqname>@1.1::IRadioOp/OpImsRILd2</fqname>
-        <fqname>@1.1::IRadioOp/slot1</fqname>
-        <fqname>@1.1::IRadioOp/slot2</fqname>
+        <fqname>@2.0::IRadioOp/OpImsRILd1</fqname>
+        <fqname>@2.0::IRadioOp/OpImsRILd2</fqname>
+        <fqname>@2.0::IRadioOp/slot1</fqname>
+        <fqname>@2.0::IRadioOp/slot2</fqname>
     </hal>
-    <hal format="hidl">
-        <name>vendor.mediatek.hardware.radio_tc1</name>
-        <transport>hwbinder</transport>
-        <version>1.1</version>
-        <interface>
-            <name>IRadio</name>
-            <instance>imsrild1</instance>
-            <instance>imsrild2</instance>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
-        </interface>
-        <interface>
-            <name>ISap</name>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
-        </interface>
-        <fqname>@1.1::IRadio/imsrild1</fqname>
-        <fqname>@1.1::IRadio/imsrild2</fqname>
-        <fqname>@1.1::IRadio/slot1</fqname>
-        <fqname>@1.1::IRadio/slot2</fqname>
-        <fqname>@1.1::ISap/slot1</fqname>
-        <fqname>@1.1::ISap/slot2</fqname>
-    </hal>
-    <hal format="hidl">
-        <name>vendor.mediatek.hardware.radio_tc1.deprecated</name>
-        <transport>hwbinder</transport>
-        <version>1.1</version>
-        <interface>
-            <name>IOemHook</name>
-            <instance>slot1</instance>
-            <instance>slot2</instance>
-        </interface>
-        <fqname>@1.1::IOemHook/slot1</fqname>
-        <fqname>@1.1::IOemHook/slot2</fqname>
-    </hal>
-    <hal format="hidl">
+            <hal format="hidl">
         <name>vendor.mediatek.hardware.rcs</name>
         <transport>hwbinder</transport>
         <version>1.0</version>
