@@ -1175,6 +1175,13 @@ and VoLTE-only carriers (e.g. Jio) had no working voice. The 8.1 blobs
 (`vendor.mediatek.hardware.radio@2.x_vendor`, 32-bit `libmtk-ril`/
 `librilfusion`, `librilutilsmtk`) are removed.
 
+`vendor.prop` carries the vendor-namespaced property names the donor
+RIL actually reads (`ril.*`→`vendor.ril.*`,
+`persist.radio.*`→`persist.vendor.radio.*`, `ro.mtk_*`→`ro.vendor.mtk_*`;
+the stock 8.1 names are ignored by the donor blobs), with donor
+`vendor.build.prop` values, plus `persist.vendor.mtk_ct_volte_support=3`
+(HVoLTE enum) and donor RAT strings (`Lf/Lt/W/G`, no TD-SCDMA).
+
 Being a native Android 10 build, the donor `libmtk-ril.so` needs none of
 the old eight `tools/patch-mtk-ril-parcel-abi.py` instruction patches (the
 8.1 blob's 104-byte `Parcel` overflowed Android 10's 120-byte `Parcel` and

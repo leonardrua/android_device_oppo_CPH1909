@@ -151,7 +151,7 @@ persist.vendor.mtk_vilte_enable=1
 persist.vendor.volte_support=1
 persist.vendor.vilte_support=1
 persist.vendor.viwifi_support=1
-persist.vendor.mtk_ct_volte_support=1
+persist.vendor.mtk_ct_volte_support=3
 persist.vendor.mtk_dynamic_ims_switch=1
 # Dotted enable switches the donor APK and mediatek-ims-common.jar actually
 # read (SystemProperties.get("persist.vendor.mtk.volte.enable") et al.).
@@ -175,8 +175,38 @@ ro.vendor.md_mims_support=2
 # isVtEnabledByPlatform() checks both return false. Keep the stock
 # unprefixed values above for the 8.1 modem/RIL blobs as well.
 ro.vendor.mtk_lte_support=1
-ro.vendor.mtk_protocol1_rat_config=Lf/Lt/W/T/G
-ro.vendor.mtk_ps1_rat=Lf/Lt/W/T/G
+ro.vendor.mtk_protocol1_rat_config=Lf/Lt/W/G
+ro.vendor.mtk_ps1_rat=Lf/Lt/W/G
+# Donor Android 10 RIL reads vendor-namespaced props only (the stock 8.1
+# names above are ignored by librilfusion/libmtk-ril/libmtk-rilop; verified
+# by strings audit of the donor blobs vs the stock ones). Values from the
+# RMX1941 donor vendor.build.prop; fd/ps-rat counters mirror the
+# stock-name settings above. persist.vendor.mtk_ct_volte_support=3 above
+# is donor's HVoLTE enum value (1=CT VoLTE, 2=CT Mix, 3=HVoLTE per
+# RfxRilUtils::isCtVolteSupport/isCtMixVolteSupport/isHvolteSupport).
+persist.vendor.radio.fd.counter=150
+persist.vendor.radio.fd.off.counter=50
+persist.vendor.radio.fd.off.r8.counter=50
+persist.vendor.radio.fd.r8.counter=150
+persist.vendor.radio.msimmode=dsds
+persist.vendor.radio.mtk_dsbp_support=1
+persist.vendor.radio.mtk_ps2_rat=L/W/G
+persist.vendor.radio.mtk_ps3_rat=G
+persist.vendor.radio.smart.data.switch=1
+ro.vendor.mtk_data_config=1
+ro.vendor.mtk_embms_support=1
+ro.vendor.mtk_external_sim_only_slots=0
+ro.vendor.mtk_external_sim_support=1
+ro.vendor.mtk_fd_support=1
+ro.vendor.mtk_md1_support=9
+ro.vendor.mtk_md_world_mode_support=1
+ro.vendor.mtk_modem_monitor_support=1
+ro.vendor.mtk_ril_mode=c6m_1rild
+ro.vendor.mtk_rild_read_imsi=1
+ro.vendor.mtk_sim_card_onoff=2
+ro.vendor.mtk_sim_hot_swap_common_slot=1
+ro.vendor.mtk_world_phone_policy=0
+ro.vendor.radio.max.multisim=dsds
 # Read by the Android 10 volte_imcb / volte_imsm_93 binaries; all MTK A10
 # device trees set this to 1.
 ro.vendor.md_prop_ver=1
