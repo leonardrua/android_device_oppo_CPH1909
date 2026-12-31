@@ -214,16 +214,6 @@ PRODUCT_PACKAGES += \
     android.hardware.vibrator@1.0-impl \
     android.hardware.vibrator@1.0-service
 
-# Dialer (InCallUI): normally inherited via telephony_product.mk, but list
-# it explicitly so the image always ships a default call UI. Without
-# com.android.dialer present, Telecom logs "defaultDialer: null" and
-# "Package Manager could not find ...incallui.InCallServiceImpl", then
-# incoming calls ring/vibrate with no answer/reject UI and end as missed
-# calls (seen on device 2026-12-31; Google Dialer was installed but not
-# set as the default phone app, and the non-default candidate is skipped).
-PRODUCT_PACKAGES += \
-    Dialer
-
 # Graphics: vendor variant of libgui for 8.1 HALs
 #
 # vendor blobs such as hwcomposer.mt6765.so DT_NEEDED libgui.so, which is not
