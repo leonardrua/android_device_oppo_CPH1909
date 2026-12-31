@@ -236,11 +236,9 @@ PRODUCT_PACKAGES += \
     libvtservice_abi_v28 \
     libwifi_abi_v28 \
     libradio_abi_v28 \
-    libims_abi_v28 \
     libsensor_abi_v28 \
     libshim_showlogo \
-    libvtservice_abi_v28_system \
-    libims_abi_v28_system
+    libvtservice_abi_v28_system
 
 # AOSP hostapd HIDL service, built from source (see BOARD_HOSTAPD_DRIVER in
 # BoardConfig.mk and patches/0009). Registers both

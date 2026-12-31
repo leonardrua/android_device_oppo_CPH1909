@@ -119,7 +119,7 @@ system/lib/libgraphics2d_ext.so:vendor/lib/libgraphics2d_ext.so
 system/lib64/libgraphics2d_ext.so:vendor/lib64/libgraphics2d_ext.so
 vendor/lib64/libLLVM.so
 
-# libsink.so: MTK IMS media sink, 32-bit only (as in stock).
+# libsink.so: MTK IMS media sink, 32-bit donor build.
 #
 # Chain: system/bin/vtservice -> libmtk_vt_service.so -> libimsma.so ->
 # libsink.so. vtservice is class main, so it starts on every boot; with
@@ -192,15 +192,25 @@ system/lib/libsink.so
 # are '-' imports; the stock 8.1 radio@2.x_vendor / 32-bit RIL libs are
 # removed (the donor ships no 32-bit RIL).
 
+# The remaining stock system VT natives are likewise replaced with donor
+# (QP1A) builds: libimsma_{adapt,rtp,socketwrapper}, libcomutils, libsignal,
+# libvt_avsync, libsysenv_system and the system-side
+# vendor.mediatek.hardware.videotelephony@1.0 client libs (32/64-bit).
+# Donor libimsma_socketwrapper links libnetd_client directly, so the
+# libims_abi_v28 HTTPBase shim is dropped. libimsma/libsource/libsink/
+# libmtk_vt_service/vtservice/vt_wrapper were already donor builds.
+# Graphics closure libs (libdpframework_mtk etc.) stay stock: they serve
+# the stock vendor graphics stack, not the VT chain (donor VT libs do
+# not DT_NEEDED them).
 -system/priv-app/ImsService/ImsService.apk
 system/bin/vtservice
 system/lib/libimsma.so
-system/lib/libimsma_adapt.so
-system/lib/libimsma_rtp.so
-system/lib/libimsma_socketwrapper.so
+-system/lib/libimsma_adapt.so
+-system/lib/libimsma_rtp.so
+-system/lib/libimsma_socketwrapper.so
 system/lib/libmtk_vt_service.so
 system/lib/libsource.so
-system/lib/libcomutils.so
+-system/lib/libcomutils.so
 system/lib/libdpframework_mtk.so
 system/lib/libged_sys.so
 system/lib/libgralloc_extra_sys.so
@@ -208,10 +218,10 @@ system/lib/libion_mtk_sys.so
 system/lib/libion_ulit_sys.so
 system/lib/libpq_prot_mtk.so
 system/lib/libshowlogo.so
-system/lib/libsignal.so
-system/lib/libsysenv_system.so
-system/lib/libvt_avsync.so
-system/lib/vendor.mediatek.hardware.videotelephony@1.0.so
+-system/lib/libsignal.so
+-system/lib/libsysenv_system.so
+-system/lib/libvt_avsync.so
+-system/lib/vendor.mediatek.hardware.videotelephony@1.0.so
 system/lib/vendor.mediatek.hardware.pq@2.0.so
 system/lib/vendor.mediatek.hardware.power@1.1.so
 system/etc/init/emdlogger1.rc
@@ -312,7 +322,7 @@ system/lib64/vendor.mediatek.hardware.keymaster_attestation@1.1.so
 system/lib64/vendor.mediatek.hardware.nvram@1.0.so
 system/lib64/vendor.mediatek.hardware.power@1.1.so
 system/lib64/vendor.mediatek.hardware.pq@2.0.so
-system/lib64/vendor.mediatek.hardware.videotelephony@1.0.so
+-system/lib64/vendor.mediatek.hardware.videotelephony@1.0.so
 
 # Stock fingerprint framework stubs (all 309-byte empty jars, no AOSP/LineageOS
 # module emits these paths). ifaamanager.jar is OPPO's IFAA fingerprint

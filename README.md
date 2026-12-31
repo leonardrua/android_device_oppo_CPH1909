@@ -408,9 +408,6 @@ stock `/system` paths where the consumer is a system binary):
 * `libcamera_abi_v28` — real camera@3.2/hidl-base `toString()` helpers, old
   `GraphicBufferMapper::lock()`/`GraphicBuffer::lock()` forwarding to libui,
   and `Fence::~Fence()` (see *Hardware video decode crash*).
-* `libims_abi_v28` (+ `_system`) — stagefright `HTTPBase` socket tagging
-  forwarded to `libnetd_client.so` (`tagSocket`/`untagSocket`) with fd
-  validation and failure logging.
 * `libradio_abi_v28` — real radio@1.0 `operator==`/`!=` and `toString()`
   helpers the 8.1 RIL imports.
 * `libsensor_abi_v28` — real `AppOpsManager` constructor layout and the full

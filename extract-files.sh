@@ -166,10 +166,6 @@ function blob_fixup() {
         vendor/lib*/vendor.mediatek.hardware.radio@2.0_vendor.so)
             patchelf --add-needed "libradio_abi_v28.so" "${2}"
             ;;
-        # 8.1 IMS stack imports HTTPBase socket tagging helpers.
-        system/lib/libimsma_socketwrapper.so)
-            patchelf --add-needed "libims_abi_v28.so" "${2}"
-            ;;
         # libsensor.so (shipped into /vendor) imports hidden AppOpsManager
         # symbols; provide them in the process that loads it.
         vendor/lib*/libFactoryHALSensor.so)

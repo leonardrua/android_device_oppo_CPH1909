@@ -23,7 +23,6 @@ possible.
 | `libaudio_abi_v28` | vendor 32/64 | `audio::V2_0::toString(Result)` using the real audio@2.0 enum, plus 8.1 `HidlUtils` conversions. |
 | `libbase_compat` | vendor 32/64 | Android 10 `android::base::StartsWith/EndsWith(std::string_view, ...)` overloads matching AOSP semantics. |
 | `libcamera_abi_v28` | vendor 32/64 | Real camera@3.2 / hidl-base `toString()`, old `GraphicBufferMapper::lock()` / `GraphicBuffer::lock()` forwarding, and legacy `Fence::~Fence()`. |
-| `libims_abi_v28` (`_system`) | vendor + system 32/64 | `HTTPBase` socket tagging via `libnetd_client.so` `tagSocket`/`untagSocket` with fd validation and AOSP-style failure logging. |
 | `libradio_abi_v28` | vendor 32/64 | Real radio@1.0 `operator==`/`!=` and `toString()` helpers for `OperatorInfo`, `DataProfileInfo`, `SetupDataCallResult`, `Clir`, `CallForwardInfoStatus`. |
 | `libsensor_abi_v28` | vendor 32/64 | `android::AppOpsManager` constructor (real `Mutex` layout) and the complete Android 10 static permission→op map used by `libsensor.so`. |
 | `libvtservice_abi_v28` (`_system`) | vendor + system 32/64 | `MediaSource` non-virtual destructor thunks forwarding to libstagefright's destructors, fatal `sp_report_stack_pointer()`, and `atrace_get_enabled_tags()` backed by libcutils state. |
