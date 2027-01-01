@@ -83,19 +83,20 @@ system/lib64/vendor.qti.hardware.soter@1.0.so
 #     takes zero symbols from it (presence-only DT_NEEDED, disasm-verified).
 #   - libmtk_vt_wrapper: the 8.1 build lacks nUpdateNetworkTable and
 #     nSetCameraParametersWithSim, which the A10 APK calls (JNI crash on start).
-# The stock VT chain (vtservice -> libmtk_vt_service -> libimsma -> libsink,
-# plus libsource and the graphics/ION closure libdpframework_mtk, libged_sys,
-# libgralloc_extra_sys, libion_*_sys, libpq_prot_mtk) and the
-# videotelephony/pq/power HIDL clients stay stock 8.1; the graphics closure libs
-# are not DT_NEEDED by the donor VT libs. Vendor-side VoLTE daemons (volte_*)
-# are donor too - see vendor/bin and vendor/etc/init.
+# The VT chain (vtservice -> libmtk_vt_service -> libimsma -> libsink/libsource)
+# is donor (C.55 API-29 builds; vtservice/libmtk_vt_service/vt_wrapper were
+# already donor). The graphics/ION closure (libdpframework_mtk, libged_sys,
+# libgralloc_extra_sys, libion_*_sys, libpq_prot_mtk) and the pq/power HIDL
+# clients stay stock 8.1; the graphics closure libs are not DT_NEEDED by
+# the donor VT libs. Vendor-side VoLTE daemons (volte_*) are donor too -
+# see vendor/bin and vendor/etc/init.
 
 system/bin/vtservice
 -system/lib/libcomutils.so
 system/lib/libdpframework_mtk.so
 system/lib/libged_sys.so
 system/lib/libgralloc_extra_sys.so
-system/lib/libimsma.so
+-system/lib/libimsma.so
 -system/lib/libimsma_adapt.so
 -system/lib/libimsma_rtp.so
 -system/lib/libimsma_socketwrapper.so
@@ -105,8 +106,8 @@ system/lib/libmtk_vt_service.so
 -system/lib/libmtk_vt_wrapper.so
 system/lib/libpq_prot_mtk.so
 -system/lib/libsignal.so
-system/lib/libsink.so
-system/lib/libsource.so
+-system/lib/libsink.so
+-system/lib/libsource.so
 system/lib/libsysenv_system.so
 -system/lib/libvt_avsync.so
 system/lib/vendor.mediatek.hardware.power@1.1.so
