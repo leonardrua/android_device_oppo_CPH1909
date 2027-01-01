@@ -77,9 +77,10 @@ system/lib64/vendor.qti.hardware.soter@1.0.so
 # Every '-' entry here is the matching donor build and must be restored after a
 # re-extract:
 #   - libimsma_{adapt,rtp,socketwrapper}, libcomutils, libsignal, libvt_avsync,
-#     libsysenv_system, vendor.mediatek.hardware.videotelephony@1.0: the donor
+#     vendor.mediatek.hardware.videotelephony@1.0: the donor
 #     libimsma_socketwrapper links libnetd_client directly, so the libims_abi_v28
-#     shim is gone.
+#     shim is gone. libsysenv_system stays stock: its only consumer libshowlogo
+#     takes zero symbols from it (presence-only DT_NEEDED, disasm-verified).
 #   - libmtk_vt_wrapper: the 8.1 build lacks nUpdateNetworkTable and
 #     nSetCameraParametersWithSim, which the A10 APK calls (JNI crash on start).
 # The stock VT chain (vtservice -> libmtk_vt_service -> libimsma -> libsink,
@@ -106,7 +107,7 @@ system/lib/libpq_prot_mtk.so
 -system/lib/libsignal.so
 system/lib/libsink.so
 system/lib/libsource.so
--system/lib/libsysenv_system.so
+system/lib/libsysenv_system.so
 -system/lib/libvt_avsync.so
 system/lib/vendor.mediatek.hardware.power@1.1.so
 system/lib/vendor.mediatek.hardware.pq@2.0.so
